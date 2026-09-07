@@ -2,6 +2,7 @@
   padding: 12px;
 }
 
+.copy-folder-btn,
 .delete-folder-btn {
   opacity: 0.4;
   transition:
@@ -11,8 +12,15 @@
 
   &:hover {
     opacity: 1;
-    color: #ef5350;
   }
+}
+
+.copy-folder-btn:hover {
+  color: #64b5f6;
+}
+
+.delete-folder-btn:hover {
+  color: #ef5350;
 }
 
 .others-section {

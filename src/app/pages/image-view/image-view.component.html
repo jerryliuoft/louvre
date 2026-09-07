@@ -26,20 +26,10 @@
 
 @if (!isImg()) {
   <div class="video-controls-overlay">
-    <button
-      mat-icon-button
-      class="video-control-btn"
-      (click)="skip(-5, $event)"
-      title="Rewind 5s"
-    >
+    <button mat-icon-button class="video-control-btn" (click)="skip(-5, $event)" title="Rewind 5s">
       <mat-icon>replay_5</mat-icon>
     </button>
-    <button
-      mat-icon-button
-      class="video-control-btn"
-      (click)="skip(5, $event)"
-      title="Forward 5s"
-    >
+    <button mat-icon-button class="video-control-btn" (click)="skip(5, $event)" title="Forward 5s">
       <mat-icon>forward_5</mat-icon>
     </button>
   </div>

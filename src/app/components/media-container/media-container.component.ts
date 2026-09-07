@@ -6,6 +6,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { FilesService } from '../../services/files.service';
 import { FileWithType } from '../../models/file.model';
 import { ObjectUrlPipe } from '../../pipes/object-url.pipe';
+import { AutoplayInViewDirective } from '../../directives/autoplay-in-view.directive';
 
 const SUPPORTED_VIDEO_TYPES = {
   webm: true,
@@ -18,7 +19,7 @@ const SUPPORTED_VIDEO_TYPES = {
 @Component({
   selector: 'app-media-container',
   standalone: true,
-  imports: [MatIconModule, ObjectUrlPipe],
+  imports: [MatIconModule, ObjectUrlPipe, AutoplayInViewDirective],
   templateUrl: './media-container.component.html',
   styleUrl: './media-container.component.scss',
 })

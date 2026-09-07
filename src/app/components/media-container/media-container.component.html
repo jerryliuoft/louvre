@@ -10,11 +10,14 @@
     />
   } @else {
     <video
+      appAutoplayInView
       (click)="imageViewService.openDialog(file())"
       class="pointer"
       [width]="height()"
       [height]="height()"
       [muted]="isMuted()"
+      loop
+      playsinline
       controls
       controlsList="nofullscreen"
     >

@@ -43,7 +43,7 @@
   </mat-expansion-panel>
   <mat-expansion-panel expanded>
     <mat-expansion-panel-header>
-      <mat-panel-title>Video audio</mat-panel-title>
+      <mat-panel-title>Video playback</mat-panel-title>
     </mat-expansion-panel-header>
     <div class="toggle-row">
       <span>Mute all videos</span>
@@ -51,6 +51,14 @@
         [checked]="displayService.muted()"
         (change)="displayService.muted.set($event.checked)"
         aria-label="Mute all videos"
+      ></mat-slide-toggle>
+    </div>
+    <div class="toggle-row">
+      <span>Autoplay in view</span>
+      <mat-slide-toggle
+        [checked]="displayService.autoplayInView()"
+        (change)="displayService.autoplayInView.set($event.checked)"
+        aria-label="Autoplay videos in view"
       ></mat-slide-toggle>
     </div>
   </mat-expansion-panel>

@@ -169,7 +169,10 @@ export class FilesService {
     const current = this.moveDestinations();
     const resolvedPath = await this.resolveDirectoryDisplayPath(handle);
     const filtered = current.filter((d: RecentDirectory) => d.name !== handle.name);
-    const updated = [{ name: handle.name, handle, fullPath: resolvedPath }, ...filtered].slice(0, 10);
+    const updated = [{ name: handle.name, handle, fullPath: resolvedPath }, ...filtered].slice(
+      0,
+      10,
+    );
     this.moveDestinations.set(updated);
     try {
       await set('move_destinations', updated);

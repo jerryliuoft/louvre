@@ -8,6 +8,7 @@ export class DisplayService {
   pageIndex = signal(0); // current page number
   folderPreviewSize = signal(5); // Number of images to show on the folder preview
   muted = signal(true); // Global mute preference for video playback
+  autoplayInView = signal(true); // Autoplay videos when they are in view
 
   // configurations for the images
   imageConfigs = signal<{
@@ -29,6 +30,7 @@ export class DisplayService {
         pageSize: this.pageSize(),
         folderPreviewSize: this.folderPreviewSize(),
         muted: this.muted(),
+        autoplayInView: this.autoplayInView(),
       };
       localStorage.setItem('displayService', JSON.stringify(config));
     });
@@ -40,6 +42,7 @@ export class DisplayService {
       this.folderPreviewSize.set(config.folderPreviewSize);
       this.imageConfigs.set(config.imageConfigs);
       this.muted.set(config.muted ?? true);
+      this.autoplayInView.set(config.autoplayInView ?? true);
     }
   }
 }

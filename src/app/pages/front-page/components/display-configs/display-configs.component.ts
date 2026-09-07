@@ -17,6 +17,10 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
         align-items: center;
         justify-content: space-between;
         width: 100%;
+        margin-bottom: 8px;
+      }
+      .toggle-row:last-child {
+        margin-bottom: 0;
       }
     `,
   ],
