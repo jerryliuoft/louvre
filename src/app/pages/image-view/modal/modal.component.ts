@@ -1,5 +1,5 @@
 import { Component, inject, signal, OnInit, HostListener } from '@angular/core';
-import { MAT_DIALOG_DATA } from '@angular/material/dialog';
+import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { ImageViewComponent } from '../image-view.component';
 import { FilesService } from '../../../services/files.service';
 import { FileWithType } from '../../../models/file.model';
@@ -18,6 +18,7 @@ import { ObjectUrlPipe } from '../../../pipes/object-url.pipe';
 export class ModalComponent implements OnInit {
   readonly data = inject<{ file: FileWithType }>(MAT_DIALOG_DATA);
   readonly filesService = inject(FilesService);
+  readonly dialogRef = inject(MatDialogRef<ModalComponent>);
 
   currentFile = signal<FileWithType | null>(null);
 
@@ -73,6 +74,18 @@ export class ModalComponent implements OnInit {
     const idx = files.findIndex((f: FileWithType) => f.path === this.currentFile()?.path);
     if (idx >= 0 && idx < files.length - 1) {
       this.currentFile.set(files[idx + 1]);
+    }
+  }
+
+  onBackdropClick(event: MouseEvent) {
+    const target = event.target as HTMLElement;
+    // Only close if the click was directly on the backdrop (imageContainer div),
+    // not on the image/video, header, controls, nav buttons, or filmstrip
+    if (
+      target.classList.contains('imageContainer') ||
+      target.classList.contains('modal-backdrop')
+    ) {
+      this.dialogRef.close();
     }
   }
 

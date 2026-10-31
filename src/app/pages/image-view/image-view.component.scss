@@ -11,6 +11,8 @@
   width: 100%;
   overflow: hidden;
   cursor: grab;
+  /* Reserve space at the bottom so native video controls aren't hidden by the filmstrip */
+  padding-bottom: 90px;
 
   img,
   video {
@@ -28,7 +30,7 @@
   transform: translateX(-50%);
   display: flex;
   gap: 20px;
-  z-index: 1000;
+  z-index: 1002;
 
   .video-control-btn {
     background-color: rgba(0, 0, 0, 0.5) !important;

@@ -3,8 +3,8 @@ import { FileWithType } from '../models/file.model';
 import { FileSystemService } from './file-system.service';
 import { FaceRecognitionService } from './face-recognition.service';
 import { DisplayService } from './display.service';
-import { MatDialog, MatDialogRef } from '@angular/material/dialog';
-import { MoveProgressDialogComponent } from '../components/move-progress-dialog/move-progress-dialog.component';
+import { MatDialog } from '@angular/material/dialog';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { MoveFolderDialogComponent } from '../components/move-folder-dialog/move-folder-dialog.component';
 import { get, set } from 'idb-keyval';
 
@@ -117,6 +117,8 @@ export class FilesService {
     return parts[parts.length - 1];
   });
   public isLoading = signal(false);
+  public isMoving = signal(false);
+  public moveFolderName = signal('');
   public moveProgress = signal<{ current: number; total: number } | null>(null);
   public recentDirectories = signal<RecentDirectory[]>([]);
   public moveDestinations = signal<RecentDirectory[]>([]);
@@ -126,6 +128,7 @@ export class FilesService {
     private faceRecognitionService: FaceRecognitionService,
     private dialog: MatDialog,
     private displayService: DisplayService,
+    private snackBar: MatSnackBar,
   ) {
     this.loadRecentDirectories();
     this.loadMoveDestinations();
@@ -204,6 +207,10 @@ export class FilesService {
   }
 
   async pickMoveDestination() {
+    if (this.isMoving()) {
+      console.warn('A move operation is already in progress.');
+      return;
+    }
     try {
       const handle = await this.fileSystemService.openDirectory();
       if (handle) {
@@ -227,11 +234,13 @@ export class FilesService {
       return;
     }
 
-    this.isLoading.set(true);
-    let dialogRef: MatDialogRef<MoveProgressDialogComponent> | null = null;
+    if (this.isMoving()) {
+      console.warn('A move operation is already in progress.');
+      return;
+    }
 
     try {
-      // 1. Prompt for rename/confirmation first
+      // 1. Prompt for rename/confirmation first (blocking — needs user input)
       const renameDialogRef = this.dialog.open(MoveFolderDialogComponent, {
         data: {
           folderName: currentSubPath.split('/').pop()!,
@@ -243,15 +252,8 @@ export class FilesService {
       const targetDirName = await renameDialogRef.afterClosed().toPromise();
       if (!targetDirName) {
         // User cancelled
-        this.isLoading.set(false);
         return;
       }
-
-      // 2. Proceed with move
-      dialogRef = this.dialog.open(MoveProgressDialogComponent, {
-        disableClose: true,
-        width: '400px',
-      });
 
       const options: FileSystemHandlePermissionDescriptor = { mode: 'readwrite' };
       if ((await destRootHandle.queryPermission(options)) !== 'granted') {
@@ -286,7 +288,48 @@ export class FilesService {
         );
       }
 
+      // 2. Start the background move — UI stays interactive from here
+      this.isMoving.set(true);
+      this.moveFolderName.set(currentSubPath.split('/').pop() || currentSubPath);
       this.moveProgress.set({ current: 0, total: 0 });
+
+      // Navigate away from the folder being moved immediately
+      const newPathSegment = parentPath ? parentPath : this.currentPath();
+      this.setNewDirectory(newPathSegment);
+
+      // Remove the moved folder's files from the view right away
+      const remainingFiles = this.files_raw().filter(
+        (f: FileWithType) => !f.path.startsWith(currentSubPath + '/'),
+      );
+      this.updateFileList(remainingFiles);
+      this.files_original.set([...remainingFiles]);
+
+      // Fire-and-forget the actual file copy + delete
+      this.executeMoveInBackground(
+        sourceParentHandle,
+        sourceDirName,
+        destRootHandle,
+        targetDirName,
+        rootHandle,
+        remainingFiles,
+      );
+    } catch (e) {
+      console.error('Error starting move operation', e);
+      this.isMoving.set(false);
+      this.moveProgress.set(null);
+      this.moveFolderName.set('');
+    }
+  }
+
+  private async executeMoveInBackground(
+    sourceParentHandle: FileSystemDirectoryHandle,
+    sourceDirName: string,
+    destRootHandle: FileSystemDirectoryHandle,
+    targetDirName: string,
+    rootHandle: FileSystemDirectoryHandle,
+    remainingFiles: FileWithType[],
+  ) {
+    try {
       await this.fileSystemService.moveDirectory(
         sourceParentHandle,
         sourceDirName,
@@ -298,29 +341,20 @@ export class FilesService {
       );
       await this.saveMoveDestination(destRootHandle);
 
-      // Update the local file paths if the folder was renamed
-      let updatedPath = currentSubPath;
-      if (targetDirName !== sourceDirName) {
-        updatedPath = parentPath ? `${parentPath}/${targetDirName}` : targetDirName;
-      }
-
-      const remainingFiles = this.files_raw().filter(
-        (f: FileWithType) => !f.path.startsWith(currentSubPath + '/'),
-      );
-      this.updateFileList(remainingFiles);
-      this.files_original.set([...remainingFiles]);
-
       const cacheKey = `dir_cache_${rootHandle.name}`;
-      await set(cacheKey, remainingFiles);
-
-      const newPathSegment = parentPath ? parentPath : this.currentPath();
-      this.setNewDirectory(newPathSegment);
+      await set(cacheKey, this.files_raw());
+      this.snackBar.open(
+        `Successfully moved "${sourceDirName}" to "${destRootHandle.name}"`,
+        'Close',
+        { duration: 3500 },
+      );
     } catch (e) {
-      console.error('Error moving directory', e);
+      console.error('Error during background move', e);
+      this.snackBar.open(`Failed to move folder "${sourceDirName}"`, 'Close', { duration: 4000 });
     } finally {
       this.moveProgress.set(null);
-      this.isLoading.set(false);
-      dialogRef?.close();
+      this.isMoving.set(false);
+      this.moveFolderName.set('');
     }
   }
 
@@ -435,6 +469,7 @@ export class FilesService {
   }
 
   private async loadDirectory(dirHandle: FileSystemDirectoryHandle) {
+    this.directoryOrdered.set([]);
     const cacheKey = `dir_cache_${dirHandle.name}`;
 
     // 1. Try Cache First
@@ -499,6 +534,14 @@ export class FilesService {
     }
 
     // Replace the files
+    const isUnchanged =
+      files.length === cachedFiles.length &&
+      files.every((file, idx) => file.path === cachedFiles[idx]?.path);
+
+    if (isUnchanged) {
+      return;
+    }
+
     this.files_original.set([...files]);
     this.updateFileList(files);
 
@@ -631,8 +674,7 @@ export class FilesService {
   private updateFileList(files: FileWithType[]) {
     this.files_raw.set(files);
 
-    //Populate the precomputed maps
-
+    // Populate the precomputed maps
     const imageByPath = new Map<string, FileWithType[]>();
     files.forEach((img) => {
       // Extract directory path from relative path
@@ -643,24 +685,38 @@ export class FilesService {
       const existing_images = imageByPath.get(parentDir) ?? [];
       imageByPath.set(parentDir, [...existing_images, img]);
     });
-    this.directoryOrdered.set(Array.from(imageByPath.entries()));
+
+    const currentOrdered = this.directoryOrdered();
+    if (currentOrdered.length === 0) {
+      this.directoryOrdered.set(Array.from(imageByPath.entries()));
+    } else {
+      const updatedEntries: [string, FileWithType[]][] = [];
+      const seenDirs = new Set<string>();
+
+      for (const [dirPath] of currentOrdered) {
+        if (imageByPath.has(dirPath)) {
+          updatedEntries.push([dirPath, imageByPath.get(dirPath)!]);
+          seenDirs.add(dirPath);
+        }
+      }
+
+      for (const [dirPath, dirFiles] of imageByPath.entries()) {
+        if (!seenDirs.has(dirPath)) {
+          updatedEntries.push([dirPath, dirFiles]);
+        }
+      }
+
+      this.directoryOrdered.set(updatedEntries);
+    }
   }
 
   randomize() {
     this.isLoading.set(true);
     // Timeout to yield UI thread
     setTimeout(() => {
-      this.randomizeImages();
       this.randomizeDirecotires();
       this.isLoading.set(false);
     }, 0);
-  }
-
-  randomizeImages() {
-    const newOrder = Array.from(this.files_raw());
-    this.shuffle(newOrder);
-    // Setting files_raw affects the source of truth for all computed views
-    this.files_raw.set(newOrder);
   }
 
   async deleteFile(file: FileWithType) {

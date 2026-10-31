@@ -13,18 +13,25 @@
   </mat-expansion-panel>
   <mat-expansion-panel expanded>
     <mat-expansion-panel-header>
-      <mat-panel-title>Image size (change page to see)</mat-panel-title>
+      <mat-panel-title>Image size</mat-panel-title>
     </mat-expansion-panel-header>
-    <mat-radio-group
-      (change)="updateImageHeight($event.value)"
-      [value]="displayService.imageConfigs().height"
-    >
-      @for (size of imageSizes; track size[1]) {
-        <mat-radio-button class="example-radio-button" [value]="size[1]">{{
-          size[0]
-        }}</mat-radio-button>
-      }
-    </mat-radio-group>
+    <div class="slider-container">
+      <div class="slider-row">
+        <span>Height</span>
+        <span>{{ displayService.imageConfigs().height }}px</span>
+      </div>
+      <mat-slider min="50" max="1000" step="10" discrete [displayWith]="formatLabel">
+        <input
+          matSliderThumb
+          [value]="+displayService.imageConfigs().height"
+          (input)="updateImageHeight(+$any($event.target).value)"
+        />
+      </mat-slider>
+      <div class="slider-labels">
+        <span>50px</span>
+        <span>1000px</span>
+      </div>
+    </div>
   </mat-expansion-panel>
   <mat-expansion-panel expanded>
     <mat-expansion-panel-header>

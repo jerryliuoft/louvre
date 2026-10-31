@@ -1,5 +1,7 @@
 @if (currentFile()) {
-  <app-image-view [file]="currentFile()!"></app-image-view>
+  <div class="modal-backdrop" (click)="onBackdropClick($event)">
+    <app-image-view [file]="currentFile()!"></app-image-view>
+  </div>
 }
 
 @if (hasPrev()) {

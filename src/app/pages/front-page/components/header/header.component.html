@@ -73,6 +73,7 @@
         mat-icon-button
         [aria-label]="'Move folder ' + filesService.currentFolderName()"
         [matMenuTriggerFor]="moveMenu"
+        [disabled]="filesService.isMoving()"
       >
         <mat-icon>drive_file_move</mat-icon>
       </button>
@@ -132,3 +133,27 @@
     </button>
   </div>
 </mat-toolbar>
+
+@if (filesService.isMoving()) {
+  <div class="move-progress-bar">
+    <div class="move-progress-info">
+      <mat-icon style="font-size: 18px; width: 18px; height: 18px">drive_file_move</mat-icon>
+      <span>Moving "{{ filesService.moveFolderName() }}"</span>
+      @if (filesService.moveProgress(); as progress) {
+        <span class="move-progress-count">{{ progress.current }} / {{ progress.total }}</span>
+      }
+    </div>
+    @if (filesService.moveProgress(); as progress) {
+      @if (progress.total > 0) {
+        <mat-progress-bar
+          mode="determinate"
+          [value]="(progress.current / progress.total) * 100"
+        ></mat-progress-bar>
+      } @else {
+        <mat-progress-bar mode="indeterminate"></mat-progress-bar>
+      }
+    } @else {
+      <mat-progress-bar mode="indeterminate"></mat-progress-bar>
+    }
+  </div>
+}

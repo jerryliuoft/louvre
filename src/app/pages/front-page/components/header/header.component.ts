@@ -10,6 +10,7 @@ import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatDividerModule } from '@angular/material/divider';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { MatProgressBarModule } from '@angular/material/progress-bar';
 
 @Component({
   selector: 'app-header',
@@ -23,8 +24,32 @@ import { MatTooltipModule } from '@angular/material/tooltip';
     MatMenuModule,
     MatDividerModule,
     MatTooltipModule,
+    MatProgressBarModule,
   ],
   templateUrl: './header.component.html',
+  styles: [
+    `
+      .move-progress-bar {
+        background-color: #31363f;
+        color: #eeeeee;
+        padding: 6px 16px 8px 16px;
+        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+      }
+      .move-progress-info {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        margin-bottom: 6px;
+      }
+      .move-progress-count {
+        margin-left: auto;
+        font-size: 12px;
+        color: #76abae;
+        font-weight: 500;
+      }
+    `,
+  ],
 })
 export class HeaderComponent {
   @Output() toggleMenuEvent = new EventEmitter<void>();
