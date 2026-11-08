@@ -86,9 +86,7 @@ export class DirectoryViewComponent {
   async deleteFolder(folderPath: string) {
     const folderName = folderPath.split('/').pop() || folderPath;
     const confirmed = window.confirm(
-      this.filesService.desktop.isDesktop
-        ? `Move the folder "${folderName}" and all its contents to the Recycle Bin?`
-        : `Are you sure you want to permanently delete the folder "${folderName}" and all its contents? This cannot be undone.`,
+      `Move the folder "${folderName}" and all its contents to the Recycle Bin?`,
     );
     if (!confirmed) return;
     await this.filesService.deleteFolder(folderPath);

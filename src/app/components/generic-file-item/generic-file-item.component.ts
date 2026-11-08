@@ -12,7 +12,7 @@ import { FilesService } from '../../services/files.service';
   template: `
     <div
       class="file-item flex-container flex-column align-items-center gap-xs"
-      [matTooltip]="file().absPath ? 'Open ' + file().name : file().name"
+      [matTooltip]="'Open ' + file().name"
       (click)="open()"
     >
       <div class="icon-container flex-container align-items-center justify-content-center">

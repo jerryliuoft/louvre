@@ -1,10 +1,9 @@
-import { Component, EventEmitter, Input, Output, effect, ViewChild } from '@angular/core';
+import { Component, EventEmitter, Output, effect, ViewChild } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { FilesService } from '../../../../services/files.service';
 import { DisplayService } from '../../../../services/display.service';
-import { PwaService } from '../../../../services/pwa.service';
 import { MatPaginatorModule, PageEvent, MatPaginator } from '@angular/material/paginator';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatMenuModule } from '@angular/material/menu';
@@ -58,12 +57,11 @@ export class HeaderComponent {
   constructor(
     protected filesService: FilesService,
     protected displayService: DisplayService,
-    public pwaService: PwaService,
   ) {
     effect(() => {
-      // depend on the subPathFilter and currentPath to run when directory changes
-      const subPath = this.filesService.subPathFilter();
-      const currentPath = this.filesService.currentPath();
+      // Re-run whenever the directory changes
+      this.filesService.subPathFilter();
+      this.filesService.currentPath();
 
       // Ensure the paginator visually resets to 0
       if (this.paginator) {
@@ -88,8 +86,8 @@ export class HeaderComponent {
     this.filesService.randomize();
   }
   handlePageEvent(event: PageEvent) {
-    this.displayService.pageIndex.update((prev) => event.pageIndex);
-    this.displayService.pageSize.update((prev) => event.pageSize);
+    this.displayService.pageIndex.set(event.pageIndex);
+    this.displayService.pageSize.set(event.pageSize);
 
     // Scroll the content container back to the top
     const container =

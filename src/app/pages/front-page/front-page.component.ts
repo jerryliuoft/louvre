@@ -1,4 +1,4 @@
-import { Component, OnInit, HostListener, effect } from '@angular/core';
+import { Component, HostListener, effect } from '@angular/core';
 import { ItemViewComponent } from './components/item-view/item-view.component';
 import { MatSidenavModule } from '@angular/material/sidenav';
 import { DisplayConfigsComponent } from './components/display-configs/display-configs.component';
@@ -24,27 +24,22 @@ import { FaceViewComponent } from './components/face-view/face-view';
   templateUrl: './front-page.component.html',
   styleUrl: './front-page.component.scss',
 })
-export class FrontPageComponent implements OnInit {
+export class FrontPageComponent {
   constructor(
     protected displayService: DisplayService,
     protected filesService: FilesService,
   ) {
-    effect(
-      () => {
-        const currentPath = this.filesService.currentPath();
-        const subPathFilter = this.filesService.subPathFilter();
+    effect(() => {
+      const currentPath = this.filesService.currentPath();
+      const subPathFilter = this.filesService.subPathFilter();
 
-        if (subPathFilter && subPathFilter !== '' && subPathFilter !== currentPath) {
-          this.displayService.displayType.set('item');
-        } else {
-          this.displayService.displayType.set('folder');
-        }
-      },
-      { allowSignalWrites: true },
-    );
+      if (subPathFilter && subPathFilter !== '' && subPathFilter !== currentPath) {
+        this.displayService.displayType.set('item');
+      } else {
+        this.displayService.displayType.set('folder');
+      }
+    });
   }
-
-  ngOnInit(): void {}
 
   @HostListener('window:keydown', ['$event'])
   handleKeyDown(event: KeyboardEvent) {
@@ -56,7 +51,6 @@ export class FrontPageComponent implements OnInit {
     const container =
       document.querySelector('mat-sidenav-content') ||
       document.querySelector('.mat-drawer-content');
-    const scrollTarget = container || window;
 
     if (event.key === 'ArrowUp') {
       event.preventDefault();

@@ -44,24 +44,6 @@
       <mat-icon>shuffle</mat-icon>
     </button>
 
-    @if (pwaService.canInstall()) {
-      <button
-        mat-flat-button
-        style="
-          margin-left: 8px;
-          border-radius: 16px;
-          background-color: rgba(33, 150, 243, 0.15);
-          color: #64b5f6;
-        "
-        (click)="pwaService.install()"
-      >
-        <mat-icon style="margin-right: 4px; font-size: 20px; width: 20px; height: 20px"
-          >download</mat-icon
-        >
-        Install App
-      </button>
-    }
-
     @if (
       filesService.subPathFilter() &&
       filesService.subPathFilter() !== '' &&
@@ -88,10 +70,10 @@
         </button>
         @if (filesService.moveDestinations().length > 0) {
           <mat-divider></mat-divider>
-          @for (dest of filesService.moveDestinations(); track dest.absPath ?? dest.name) {
+          @for (dest of filesService.moveDestinations(); track dest.absPath) {
             <button
               mat-menu-item
-              [matTooltip]="dest.fullPath || dest.name"
+              [matTooltip]="dest.absPath"
               [matTooltipShowDelay]="250"
               (click)="filesService.moveCurrentFolder(dest)"
             >

@@ -1,6 +1,5 @@
 import { Component, computed } from '@angular/core';
 import { FilesService } from '../../../../services/files.service';
-import { NgOptimizedImage } from '@angular/common';
 import { DisplayService } from '../../../../services/display.service';
 import { MediaContainerComponent } from '../../../../components/media-container/media-container.component';
 import { MatIconModule } from '@angular/material/icon';

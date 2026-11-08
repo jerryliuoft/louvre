@@ -1,9 +1,8 @@
-import { Component, computed, input, signal } from '@angular/core';
+import { Component, computed, input } from '@angular/core';
 
 import { DisplayService } from '../../services/display.service';
 import { ImageViewService } from '../../services/image-view.service';
 import { MatIconModule } from '@angular/material/icon';
-import { FilesService } from '../../services/files.service';
 import { FileWithType } from '../../models/file.model';
 import { ObjectUrlPipe } from '../../pipes/object-url.pipe';
 import { AutoplayInViewDirective } from '../../directives/autoplay-in-view.directive';
@@ -31,7 +30,6 @@ export class MediaContainerComponent {
   constructor(
     private displayService: DisplayService,
     protected imageViewService: ImageViewService,
-    private filesService: FilesService,
   ) {}
 
   isImg() {

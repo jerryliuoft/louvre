@@ -39,22 +39,13 @@ export class FaceThumbnailComponent implements AfterViewInit, OnDestroy {
 
   ngOnDestroy() {
     this.isDestroyed = true;
-    if (this.objectUrl?.startsWith('blob:')) {
-      URL.revokeObjectURL(this.objectUrl);
-    }
   }
 
   private async drawThumbnail() {
     if (!this.file || !this.box) return;
 
     try {
-      if (this.file.absPath) {
-        this.objectUrl = this.desktop.mediaUrl(this.file.absPath);
-      } else if (this.file.handle) {
-        this.objectUrl = URL.createObjectURL(await this.file.handle.getFile());
-      } else {
-        return;
-      }
+      this.objectUrl = this.desktop.mediaUrl(this.file.absPath);
 
       const img = new Image();
       img.onload = () => {

@@ -27,7 +27,7 @@ import { MatButtonModule } from '@angular/material/button';
         >
           <h3 style="color: #888; margin-bottom: 1.5rem;">Recent Folders</h3>
           <div class="flex-column-container" style="width: 100%; gap: 12px;">
-            @for (dir of filesService.recentDirectories(); track dir.absPath ?? dir.name) {
+            @for (dir of filesService.recentDirectories(); track dir.absPath) {
               <button
                 mat-stroked-button
                 (click)="resumeFolder(dir)"
@@ -35,12 +35,9 @@ import { MatButtonModule } from '@angular/material/button';
                 style="width: 100%; height: 50px; display: flex; justify-content: flex-start; align-items: center; padding: 0 16px;"
               >
                 <mat-icon style="margin-right: 16px;">folder_open</mat-icon>
-                <span
-                  class="ellipsis"
-                  style="flex: 1; text-align: left;"
-                  [title]="dir.absPath ?? dir.name"
-                  >{{ dir.name }}</span
-                >
+                <span class="ellipsis" style="flex: 1; text-align: left;" [title]="dir.absPath">{{
+                  dir.name
+                }}</span>
               </button>
             }
           </div>

@@ -44,27 +44,25 @@
     }
   </div>
   <div class="flex-container align-items-center">
-    @if (file().absPath) {
-      <button
-        mat-icon-button
-        (click)="filesService.openInDefaultApp(file())"
-        aria-label="Open in the default app"
-        matTooltip="Open in default app"
-      >
-        <mat-icon>open_in_new</mat-icon>
-      </button>
-      <button
-        mat-icon-button
-        (click)="filesService.revealInExplorer(file().absPath)"
-        aria-label="Show in Explorer"
-        matTooltip="Show in Explorer"
-      >
-        <mat-icon>drive_folder_upload</mat-icon>
-      </button>
-      <button mat-icon-button (click)="renameFile()" aria-label="Rename file" matTooltip="Rename">
-        <mat-icon>drive_file_rename_outline</mat-icon>
-      </button>
-    }
+    <button
+      mat-icon-button
+      (click)="filesService.openInDefaultApp(file())"
+      aria-label="Open in the default app"
+      matTooltip="Open in default app"
+    >
+      <mat-icon>open_in_new</mat-icon>
+    </button>
+    <button
+      mat-icon-button
+      (click)="filesService.revealInExplorer(file().absPath)"
+      aria-label="Show in Explorer"
+      matTooltip="Show in Explorer"
+    >
+      <mat-icon>drive_folder_upload</mat-icon>
+    </button>
+    <button mat-icon-button (click)="renameFile()" aria-label="Rename file" matTooltip="Rename">
+      <mat-icon>drive_file_rename_outline</mat-icon>
+    </button>
     <button
       mat-icon-button
       (click)="deleteFile()"

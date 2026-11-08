@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { Channel, convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core';
+import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core';
 
 export interface ScanEntry {
   name: string;
@@ -9,16 +9,11 @@ export interface ScanEntry {
   absPath: string;
 }
 
-/**
- * Bridge to the Rust backend when Louvre runs as the Tauri desktop app.
- * In the browser/PWA build `isDesktop` is false and nothing here is called.
- */
+/** Bridge to Louvre's Rust (Tauri) backend. */
 @Injectable({
   providedIn: 'root',
 })
 export class DesktopService {
-  readonly isDesktop = isTauri();
-
   /** Native folder picker. Returns the absolute path, or null if cancelled. */
   pickFolder(): Promise<string | null> {
     return invoke<string | null>('pick_folder');

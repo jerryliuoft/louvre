@@ -42,9 +42,5 @@ testem.log
 .DS_Store
 Thumbs.db
 
-# Firebase
-.firebase/
-firebase-debug.log*
-.runtimeconfig.json
-firestore-debug.log
-ui-debug.log
+# Tauri
+/src-tauri/target

@@ -13,19 +13,12 @@ export class ImageViewService {
   openDialog(file: FileWithType): void {
     if (this.dialog.openDialogs.length > 0) return;
 
-    const dialogRef = this.dialog.open(ModalComponent, {
+    this.dialog.open(ModalComponent, {
       data: { file },
       maxWidth: '100vw',
       maxHeight: '100vh',
       height: '100%',
       width: '100%',
     });
-
-    // dialogRef.afterClosed().subscribe((result) => {
-    //   console.log('The dialog was closed');
-    //   if (result !== undefined) {
-    //     this.animal.set(result);
-    //   }
-    // });
   }
 }

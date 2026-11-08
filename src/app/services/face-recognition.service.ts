@@ -109,7 +109,7 @@ export class FaceRecognitionService {
           reject(e);
         }
       };
-      img.onerror = (e) => {
+      img.onerror = () => {
         URL.revokeObjectURL(img.src);
         reject(new Error('Failed to load image for face extraction.'));
       };

@@ -1,6 +1,5 @@
 import { Injectable, signal, computed } from '@angular/core';
 import { FileWithType } from '../models/file.model';
-import { FileSystemService } from './file-system.service';
 import { FaceRecognitionService } from './face-recognition.service';
 import { DisplayService } from './display.service';
 import { MatDialog } from '@angular/material/dialog';
@@ -12,9 +11,7 @@ import { DesktopService } from './desktop.service';
 
 export interface RecentDirectory {
   name: string;
-  handle?: FileSystemDirectoryHandle; // browser build
-  absPath?: string; // desktop build
-  fullPath?: string;
+  absPath: string;
 }
 
 @Injectable({
@@ -39,7 +36,7 @@ export class FilesService {
   });
 
   public currentPath = signal<string>('undefined');
-  /** Absolute path of the open root folder (desktop app only). */
+  /** Absolute path of the open root folder. */
   public currentRootAbs = signal<string | null>(null);
   public subPathFilter = signal<string>('');
   private files_raw = signal<FileWithType[]>([]);
@@ -129,7 +126,6 @@ export class FilesService {
   public moveDestinations = signal<RecentDirectory[]>([]);
 
   constructor(
-    private fileSystemService: FileSystemService,
     private faceRecognitionService: FaceRecognitionService,
     private dialog: MatDialog,
     private displayService: DisplayService,
@@ -153,21 +149,17 @@ export class FilesService {
 
   /** The RecentDirectory entry for the currently open root folder. */
   private currentRoot(): RecentDirectory | undefined {
-    if (this.desktop.isDesktop) {
-      const abs = this.currentRootAbs();
-      return this.recentDirectories().find((d) => d.absPath === abs);
-    }
-    return this.recentDirectories().find((d) => d.name === this.currentPath());
+    const abs = this.currentRootAbs();
+    return this.recentDirectories().find((d) => d.absPath === abs);
   }
 
   private cacheKeyFor(root: RecentDirectory): string {
-    return root.absPath ? `dir_cache_desktop_${root.absPath}` : `dir_cache_${root.name}`;
+    return `dir_cache_desktop_${root.absPath}`;
   }
 
   private async saveRecentDirectory(dir: RecentDirectory) {
     const current = this.recentDirectories();
-    const key = (d: RecentDirectory) => d.absPath ?? d.name;
-    const filtered = current.filter((d: RecentDirectory) => key(d) !== key(dir));
+    const filtered = current.filter((d) => d.absPath !== dir.absPath);
     const updated = [dir, ...filtered].slice(0, 10);
     this.recentDirectories.set(updated);
     try {
@@ -190,11 +182,7 @@ export class FilesService {
 
   private async saveMoveDestination(dest: RecentDirectory) {
     const current = this.moveDestinations();
-    if (dest.handle && !dest.fullPath) {
-      dest = { ...dest, fullPath: await this.resolveDirectoryDisplayPath(dest.handle) };
-    }
-    const key = (d: RecentDirectory) => d.absPath ?? d.name;
-    const filtered = current.filter((d: RecentDirectory) => key(d) !== key(dest));
+    const filtered = current.filter((d) => d.absPath !== dest.absPath);
     const updated = [dest, ...filtered].slice(0, 10);
     this.moveDestinations.set(updated);
     try {
@@ -204,45 +192,15 @@ export class FilesService {
     }
   }
 
-  private async resolveDirectoryDisplayPath(
-    targetHandle: FileSystemDirectoryHandle,
-  ): Promise<string | undefined> {
-    for (const recent of this.recentDirectories()) {
-      if (!recent.handle) continue;
-      try {
-        if (await recent.handle.isSameEntry(targetHandle)) {
-          return recent.name;
-        }
-
-        const relativePath = await recent.handle.resolve(targetHandle);
-        if (relativePath) {
-          const suffix = relativePath.join('/');
-          return suffix ? `${recent.name}/${suffix}` : recent.name;
-        }
-      } catch {
-        // Ignore handles that cannot be resolved due to permission or relationship.
-      }
-    }
-
-    return undefined;
-  }
-
   async pickMoveDestination() {
     if (this.isMoving()) {
       console.warn('A move operation is already in progress.');
       return;
     }
     try {
-      let dest: RecentDirectory;
-      if (this.desktop.isDesktop) {
-        const absPath = await this.desktop.pickFolder();
-        if (!absPath) return;
-        dest = { name: this.basename(absPath), absPath, fullPath: absPath };
-      } else {
-        const handle = await this.fileSystemService.openDirectory();
-        if (!handle) return;
-        dest = { name: handle.name, handle };
-      }
+      const absPath = await this.desktop.pickFolder();
+      if (!absPath) return;
+      const dest = { name: this.basename(absPath), absPath };
       await this.saveMoveDestination(dest);
       await this.moveCurrentFolder(dest);
     } catch (e) {
@@ -268,21 +226,12 @@ export class FilesService {
     }
 
     try {
-      const destHandle = dest.handle;
-      const destAbs = dest.absPath;
-      const exists = (name: string): Promise<boolean> =>
-        destAbs
-          ? this.desktop.pathExists(destAbs, name).catch(() => false)
-          : destHandle
-            ? this.fileSystemService.exists(destHandle, name)
-            : Promise.resolve(false);
-
       // 1. Prompt for rename/confirmation first (blocking — needs user input)
       const renameDialogRef = this.dialog.open(MoveFolderDialogComponent, {
         data: {
           folderName: currentSubPath.split('/').pop()!,
-          destName: dest.fullPath || dest.name,
-          exists,
+          destName: dest.absPath,
+          exists: (name: string) => this.desktop.pathExists(dest.absPath, name).catch(() => false),
         },
         width: '400px',
       });
@@ -296,45 +245,8 @@ export class FilesService {
       const parts = currentSubPath.split('/');
       const sourceDirName = parts.pop()!;
       const parentPath = parts.join('/');
-
-      let startMove: () => Promise<void>;
-      if (this.desktop.isDesktop) {
-        const srcAbs = this.folderAbsPath(currentSubPath);
-        if (!srcAbs || !destAbs) return;
-        startMove = () => this.desktopMove(srcAbs, dest, targetDirName);
-      } else {
-        if (!destHandle) return;
-        const options: FileSystemHandlePermissionDescriptor = { mode: 'readwrite' };
-        if ((await destHandle.queryPermission(options)) !== 'granted') {
-          if ((await destHandle.requestPermission(options)) !== 'granted') {
-            console.warn('Permission denied for move destination directory');
-            return;
-          }
-        }
-
-        const rootHandle = this.currentRoot()?.handle;
-        if (!rootHandle) {
-          console.error('Could not find root directory handle for move operation');
-          return;
-        }
-
-        let sourceParentHandle = rootHandle;
-        if (parentPath) {
-          sourceParentHandle = await this.fileSystemService.getDirectoryHandleByPath(
-            rootHandle,
-            parentPath,
-          );
-        }
-        startMove = () =>
-          this.webMove(
-            sourceParentHandle,
-            sourceDirName,
-            dest,
-            destHandle,
-            targetDirName,
-            rootHandle,
-          );
-      }
+      const srcAbs = this.folderAbsPath(currentSubPath);
+      if (!srcAbs) return;
 
       // 2. Start the background move — UI stays interactive from here
       this.isMoving.set(true);
@@ -348,7 +260,7 @@ export class FilesService {
       this.removeFilesUnder(currentSubPath);
 
       // Fire-and-forget the actual move
-      startMove().finally(() => {
+      this.moveFolder(srcAbs, dest, targetDirName).finally(() => {
         this.moveProgress.set(null);
         this.isMoving.set(false);
         this.moveFolderName.set('');
@@ -361,10 +273,10 @@ export class FilesService {
     }
   }
 
-  private async desktopMove(srcAbs: string, dest: RecentDirectory, targetDirName: string) {
+  private async moveFolder(srcAbs: string, dest: RecentDirectory, targetDirName: string) {
     const sourceDirName = this.basename(srcAbs);
     try {
-      await this.desktop.movePath(srcAbs, dest.absPath!, targetDirName, ({ done, total }) =>
+      await this.desktop.movePath(srcAbs, dest.absPath, targetDirName, ({ done, total }) =>
         this.moveProgress.set({ current: done, total }),
       );
       await this.saveMoveDestination(dest);
@@ -378,37 +290,6 @@ export class FilesService {
     // Rescan so the view matches the disk (the destination may be inside this root,
     // or a failed cross-drive move may have left the source in place).
     await this.refreshCurrentRoot();
-  }
-
-  private async webMove(
-    sourceParentHandle: FileSystemDirectoryHandle,
-    sourceDirName: string,
-    dest: RecentDirectory,
-    destHandle: FileSystemDirectoryHandle,
-    targetDirName: string,
-    rootHandle: FileSystemDirectoryHandle,
-  ) {
-    try {
-      await this.fileSystemService.moveDirectory(
-        sourceParentHandle,
-        sourceDirName,
-        destHandle,
-        targetDirName,
-        (copied, total) => {
-          this.moveProgress.set({ current: copied, total });
-        },
-      );
-      await this.saveMoveDestination(dest);
-
-      const cacheKey = `dir_cache_${rootHandle.name}`;
-      await set(cacheKey, this.files_raw());
-      this.snackBar.open(`Successfully moved "${sourceDirName}" to "${destHandle.name}"`, 'Close', {
-        duration: 3500,
-      });
-    } catch (e) {
-      console.error('Error during background move', e);
-      this.snackBar.open(`Failed to move folder "${sourceDirName}"`, 'Close', { duration: 4000 });
-    }
   }
 
   /** Drops every file under `folderPath` from the view and the cache. */
@@ -428,7 +309,7 @@ export class FilesService {
     }
   }
 
-  /** Re-scans the open root (fast on desktop) and updates the view if anything changed. */
+  /** Re-scans the open root and updates the view if anything changed. */
   private async refreshCurrentRoot() {
     const root = this.currentRoot();
     if (!root) return;
@@ -439,9 +320,8 @@ export class FilesService {
     }
   }
 
-  /** Renames a file on disk (desktop only). Returns the updated file, or null on failure. */
+  /** Renames a file on disk. Returns the updated file, or null on failure. */
   async renameFile(file: FileWithType, newName: string): Promise<FileWithType | null> {
-    if (!file.absPath) return null;
     try {
       const newAbs = await this.desktop.renamePath(file.absPath, newName);
       const slash = file.path.lastIndexOf('/');
@@ -460,7 +340,7 @@ export class FilesService {
     }
   }
 
-  /** Renames a folder on disk (desktop only), keeping the current view pointed at it. */
+  /** Renames a folder on disk, keeping the current view pointed at it. */
   async renameFolder(folderPath: string, newName: string): Promise<boolean> {
     const abs = this.folderAbsPath(folderPath);
     if (!abs || !folderPath || folderPath === '/' || folderPath === this.currentPath()) {
@@ -508,16 +388,9 @@ export class FilesService {
   async pickNewDirectory() {
     this.isLoading.set(true);
     try {
-      let root: RecentDirectory;
-      if (this.desktop.isDesktop) {
-        const absPath = await this.desktop.pickFolder();
-        if (!absPath) return; // cancelled
-        root = { name: this.basename(absPath), absPath, fullPath: absPath };
-      } else {
-        const handle = await this.fileSystemService.openDirectory();
-        root = { name: handle.name, handle };
-      }
-      await this.openRoot(root);
+      const absPath = await this.desktop.pickFolder();
+      if (!absPath) return; // cancelled
+      await this.openRoot({ name: this.basename(absPath), absPath });
     } catch (e) {
       console.error('Error picking directory', e);
     } finally {
@@ -528,23 +401,10 @@ export class FilesService {
   async loadRecentDirectory(dir: RecentDirectory) {
     this.isLoading.set(true);
     try {
-      if (this.desktop.isDesktop && dir.absPath) {
-        try {
-          await this.desktop.checkRoot(dir.absPath);
-        } catch (e) {
-          this.snackBar.open(String(e), 'Close', { duration: 4000 });
-          return;
-        }
-      } else if (dir.handle) {
-        // Check permission
-        const options: FileSystemHandlePermissionDescriptor = { mode: 'readwrite' };
-        if ((await dir.handle.queryPermission(options)) !== 'granted') {
-          if ((await dir.handle.requestPermission(options)) !== 'granted') {
-            console.warn('Permission denied for recent directory');
-            return;
-          }
-        }
-      } else {
+      try {
+        await this.desktop.checkRoot(dir.absPath);
+      } catch (e) {
+        this.snackBar.open(String(e), 'Close', { duration: 4000 });
         return;
       }
       await this.openRoot(dir);
@@ -558,7 +418,7 @@ export class FilesService {
 
   private async openRoot(root: RecentDirectory) {
     this.currentPath.set(root.name);
-    this.currentRootAbs.set(root.absPath ?? null);
+    this.currentRootAbs.set(root.absPath);
     this.subPathFilter.set(''); // Reset filter on new root selection
     await this.saveRecentDirectory(root); // bump to top
     await this.loadDirectory(root);
@@ -574,7 +434,7 @@ export class FilesService {
     );
   }
 
-  /** Absolute path of a folder given its path relative to the root (desktop only). */
+  /** Absolute path of a folder given its path relative to the root. */
   folderAbsPath(relativeFolder: string): string | null {
     const root = this.currentRootAbs();
     if (!root) return null;
@@ -586,7 +446,6 @@ export class FilesService {
   }
 
   async openInDefaultApp(file: FileWithType) {
-    if (!file.absPath) return;
     try {
       await this.desktop.openPath(file.absPath);
     } catch (e) {
@@ -612,61 +471,22 @@ export class FilesService {
   }
 
   async deleteFolder(folderPath: string) {
-    if (this.desktop.isDesktop) {
-      const abs = this.folderAbsPath(folderPath);
-      if (!abs || !folderPath || folderPath === '/' || folderPath === this.currentPath()) {
-        this.snackBar.open("The opened folder itself can't be deleted here.", 'Close', {
-          duration: 3500,
-        });
-        return;
-      }
-      this.isLoading.set(true);
-      try {
-        await this.desktop.deletePath(abs);
-        this.removeFilesUnder(folderPath);
-        this.snackBar.open(`Moved "${this.basename(abs)}" to the Recycle Bin`, 'Close', {
-          duration: 3500,
-        });
-      } catch (e) {
-        this.snackBar.open(`Could not delete folder: ${e}`, 'Close', { duration: 5000 });
-      } finally {
-        this.isLoading.set(false);
-      }
+    const abs = this.folderAbsPath(folderPath);
+    if (!abs || !folderPath || folderPath === '/' || folderPath === this.currentPath()) {
+      this.snackBar.open("The opened folder itself can't be deleted here.", 'Close', {
+        duration: 3500,
+      });
       return;
     }
+    this.isLoading.set(true);
     try {
-      this.isLoading.set(true);
-
-      const rootHandle = this.currentRoot()?.handle ?? null;
-      if (!rootHandle) {
-        console.error('Could not find root directory handle');
-        return;
-      }
-
-      const parts = folderPath.split('/');
-      const dirName = parts.pop()!;
-      const parentPath = parts.join('/');
-
-      let parentHandle = rootHandle;
-      if (parentPath) {
-        parentHandle = await this.fileSystemService.getDirectoryHandleByPath(
-          rootHandle,
-          parentPath,
-        );
-      }
-
-      await parentHandle.removeEntry(dirName, { recursive: true });
-
-      const remaining = this.files_raw().filter(
-        (f: FileWithType) => !f.path.startsWith(folderPath + '/'),
-      );
-      this.updateFileList(remaining);
-      this.files_original.set([...remaining]);
-
-      const cacheKey = `dir_cache_${rootHandle.name}`;
-      await set(cacheKey, remaining);
+      await this.desktop.deletePath(abs);
+      this.removeFilesUnder(folderPath);
+      this.snackBar.open(`Moved "${this.basename(abs)}" to the Recycle Bin`, 'Close', {
+        duration: 3500,
+      });
     } catch (e) {
-      console.error('Failed to delete folder', e);
+      this.snackBar.open(`Could not delete folder: ${e}`, 'Close', { duration: 5000 });
     } finally {
       this.isLoading.set(false);
     }
@@ -712,23 +532,12 @@ export class FilesService {
     await this.scanDirectoryAndCache(root, cacheKey);
   }
 
-  /** Lists every file under a root: the Rust scanner on desktop, the File System Access API in the browser. */
+  /** Lists every file under a root using the Rust scanner. */
   private async scanFiles(root: RecentDirectory): Promise<FileWithType[]> {
     const files: FileWithType[] = [];
-    if (root.absPath) {
-      await this.desktop.scanDir(root.absPath, (batch) => {
-        for (const e of batch) files.push({ name: e.name, path: e.path, absPath: e.absPath });
-      });
-    } else if (root.handle) {
-      for await (const entry of this.fileSystemService.readDirectory(root.handle)) {
-        files.push({
-          name: entry.handle.name,
-          path: entry.path,
-          handle: entry.handle,
-          parentHandle: entry.parentHandle,
-        });
-      }
-    }
+    await this.desktop.scanDir(root.absPath, (batch) => {
+      for (const e of batch) files.push({ name: e.name, path: e.path, absPath: e.absPath });
+    });
     return files;
   }
 
@@ -833,7 +642,7 @@ export class FilesService {
 
     // Filter to those missing `faces`
     const imagesToProcess = currentFiles.filter(
-      (f) => f.name.match(/\.(jpg|jpeg|png|webp|avif)$/i) && !f.faces && (f.handle || f.absPath),
+      (f) => f.name.match(/\.(jpg|jpeg|png|webp|avif)$/i) && !f.faces,
     );
     this.scanProgress.set({ current: 0, total: imagesToProcess.length });
     let processedCount = 0;
@@ -845,11 +654,9 @@ export class FilesService {
       // Only process images (skip video for now since extracting individual frames is much heavier)
       const isImage = file.name.match(/\.(jpg|jpeg|png|webp|avif)$/i);
 
-      if (isImage && !file.faces && (file.handle || file.absPath)) {
+      if (isImage && !file.faces) {
         try {
-          const fileData = file.absPath
-            ? await this.desktop.readFile(file.absPath, file.name)
-            : await file.handle!.getFile();
+          const fileData = await this.desktop.readFile(file.absPath, file.name);
           const faces = await this.faceRecognitionService.extractFacesFromFile(fileData);
 
           currentFiles[i] = {
@@ -930,29 +737,11 @@ export class FilesService {
   }
 
   async deleteFile(file: FileWithType) {
-    if (file.absPath) {
-      try {
-        await this.desktop.deletePath(file.absPath);
-        this.setFilesAndCache(this.files_raw().filter((f) => f.path !== file.path));
-      } catch (e) {
-        this.snackBar.open(`Could not delete "${file.name}": ${e}`, 'Close', { duration: 5000 });
-      }
-      return;
-    }
-    if (!file.parentHandle || !file.name) {
-      console.error('Cannot delete file without parent handle and name');
-      return;
-    }
     try {
-      await file.parentHandle.removeEntry(file.name);
-      // Update state
-      const remaining = this.files_raw().filter((f: FileWithType) => f !== file);
-      this.updateFileList(remaining);
-      this.files_original.update((original: FileWithType[]) =>
-        original.filter((f: FileWithType) => f !== file),
-      );
+      await this.desktop.deletePath(file.absPath);
+      this.setFilesAndCache(this.files_raw().filter((f) => f.path !== file.path));
     } catch (e) {
-      console.error('Failed to delete file', e);
+      this.snackBar.open(`Could not delete "${file.name}": ${e}`, 'Close', { duration: 5000 });
     }
   }
 

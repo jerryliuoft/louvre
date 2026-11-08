@@ -5,14 +5,13 @@ Offline photo/video viewer with the ability to shuffle.
 
 ## Features
 
-- Completely offline, no server needed
-- No ads, no install (portable), and its free
+- Desktop app for Windows (macOS and Linux supported by Tauri), completely offline, no ads, free
 - Shuffle!
 - Parse nested folders, and show images inside each folder
 - Pageless scrolling
-- Show image on computer
-- No unknown third party scripts, only first party Angular + PWA File System Access API
 - Supports: jpg, png, mp4, gif, and more
+- Open any file in its default app, or show it in Explorer
+- Move, rename, and delete files and folders (deletes go to the Recycle Bin)
 - Detect faces and search for people
 - Migrate and organize folders
 
@@ -44,24 +43,14 @@ Offline photo/video viewer with the ability to shuffle.
 
 #### And much more
 
-## Installation instruction
+## Development
 
-You can access the hosted version of the app at [https://louvre-f710a.web.app](https://louvre-f710a.web.app).
-It can also be installed as a web app using Chrome's app install feature. (Tested for Chrome).
+Louvre is an Angular UI running inside a [Tauri](https://tauri.app) desktop shell with a small Rust backend.
 
-## Desktop app (Tauri)
-
-Louvre can also run as a native desktop app with a small Rust backend. It scans folders much faster,
-streams photos and videos straight from disk, and can open any file in your default app or show it in
-Explorer.
-
-- Prerequisites: [Rust](https://rustup.rs) and, on Windows, the MSVC build tools (WebView2 ships with Windows 11)
+- Prerequisites: Node.js, [Rust](https://rustup.rs) and, on Windows, the MSVC build tools (WebView2 ships with Windows 11)
+- `npm install`
 - `npm run desktop` starts the app in dev mode with hot reload
 - `npm run desktop:build` builds an installer into `src-tauri/target/release/bundle/`
+- `cd src-tauri && cargo test` runs the backend tests
 
 The backend lives in `src-tauri/`. It can only touch folders you picked in the native folder dialog.
-
-## Developers note
-
-- npm run for list of commands
-- npm make to build

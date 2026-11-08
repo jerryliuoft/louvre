@@ -7,6 +7,4 @@ import { FrontPageComponent } from './pages/front-page/front-page.component';
   imports: [FrontPageComponent],
   templateUrl: './app.component.html',
 })
-export class AppComponent {
-  constructor() {}
-}
+export class AppComponent {}

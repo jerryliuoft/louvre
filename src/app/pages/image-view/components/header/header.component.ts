@@ -4,7 +4,6 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { MatMenuModule } from '@angular/material/menu';
 
-import { Location } from '@angular/common';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatDialog, MatDialogRef } from '@angular/material/dialog';
 import { firstValueFrom } from 'rxjs';
@@ -59,11 +58,7 @@ export class HeaderComponent {
   }
 
   async deleteFile() {
-    const confirmed = window.confirm(
-      this.file().absPath
-        ? `Move "${this.file().name}" to the Recycle Bin?`
-        : 'Are you sure you want to permanently delete this file?',
-    );
+    const confirmed = window.confirm(`Move "${this.file().name}" to the Recycle Bin?`);
     if (!confirmed) return;
     await this.filesService.deleteFile(this.file());
     this.dialogRef.close();

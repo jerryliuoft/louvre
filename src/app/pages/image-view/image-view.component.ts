@@ -35,7 +35,7 @@ export class ImageViewComponent {
   constructor() {
     effect(() => {
       // depend on file() so this runs when the user hits next/prev in the Modal
-      const currentFile = this.file();
+      this.file();
 
       this.scale = 1;
       this.pointX = 0;

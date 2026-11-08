@@ -93,9 +93,9 @@
       "
       (click)="selectFace(face.descriptor)"
     >
-      @if((face.file.handle || face.file.absPath) && face.box) {
+      @if(face.box) {
       <app-face-thumbnail [file]="face.file" [box]="face.box"></app-face-thumbnail>
-      } @else if(face.file.handle || face.file.absPath) {
+      } @else {
       <img
         [src]="face.file | objectUrl"
         style="
