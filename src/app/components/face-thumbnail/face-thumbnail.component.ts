@@ -1,4 +1,14 @@
-import { Component, Input, ViewChild, ElementRef, AfterViewInit, OnDestroy } from '@angular/core';
+import {
+  Component,
+  Input,
+  ViewChild,
+  ElementRef,
+  AfterViewInit,
+  OnDestroy,
+  inject,
+} from '@angular/core';
+import { FileWithType } from '../../models/file.model';
+import { DesktopService } from '../../services/desktop.service';
 
 @Component({
   selector: 'app-face-thumbnail',
@@ -14,12 +24,13 @@ import { Component, Input, ViewChild, ElementRef, AfterViewInit, OnDestroy } fro
   styles: [],
 })
 export class FaceThumbnailComponent implements AfterViewInit, OnDestroy {
-  @Input({ required: true }) fileHandle!: FileSystemFileHandle;
+  @Input({ required: true }) file!: FileWithType;
   @Input({ required: true }) box!: { x: number; y: number; width: number; height: number };
 
   @ViewChild('canvasElement') canvasRef!: ElementRef<HTMLCanvasElement>;
 
   private objectUrl: string | null = null;
+  private desktop = inject(DesktopService);
   private isDestroyed = false;
 
   ngAfterViewInit() {
@@ -28,17 +39,22 @@ export class FaceThumbnailComponent implements AfterViewInit, OnDestroy {
 
   ngOnDestroy() {
     this.isDestroyed = true;
-    if (this.objectUrl) {
+    if (this.objectUrl?.startsWith('blob:')) {
       URL.revokeObjectURL(this.objectUrl);
     }
   }
 
   private async drawThumbnail() {
-    if (!this.fileHandle || !this.box) return;
+    if (!this.file || !this.box) return;
 
     try {
-      const file = await this.fileHandle.getFile();
-      this.objectUrl = URL.createObjectURL(file);
+      if (this.file.absPath) {
+        this.objectUrl = this.desktop.mediaUrl(this.file.absPath);
+      } else if (this.file.handle) {
+        this.objectUrl = URL.createObjectURL(await this.file.handle.getFile());
+      } else {
+        return;
+      }
 
       const img = new Image();
       img.onload = () => {

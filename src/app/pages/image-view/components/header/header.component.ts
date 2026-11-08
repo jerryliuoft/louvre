@@ -6,7 +6,9 @@ import { MatMenuModule } from '@angular/material/menu';
 
 import { Location } from '@angular/common';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { MatDialogRef } from '@angular/material/dialog';
+import { MatDialog, MatDialogRef } from '@angular/material/dialog';
+import { firstValueFrom } from 'rxjs';
+import { RenameDialogComponent } from '../../../../components/rename-dialog/rename-dialog.component';
 import { ModalComponent } from '../../modal/modal.component';
 import { FileWithType } from '../../../../models/file.model';
 import { FilesService } from '../../../../services/files.service';
@@ -29,6 +31,22 @@ export class HeaderComponent {
   file = input.required<FileWithType>();
   dialogRef = inject(MatDialogRef<ModalComponent>);
   filesService = inject(FilesService);
+  private dialog = inject(MatDialog);
+
+  async renameFile() {
+    const file = this.file();
+    const ref = this.dialog.open(RenameDialogComponent, {
+      data: { name: file.name, kind: 'file' },
+      width: '400px',
+    });
+    const newName = await firstValueFrom(ref.afterClosed());
+    if (!newName) return;
+    const updated = await this.filesService.renameFile(file, newName);
+    if (updated) {
+      // Keep the viewer open on the renamed file.
+      this.dialogRef.componentInstance.currentFile.set(updated);
+    }
+  }
 
   goToFolder() {
     this.filesService.goToFolder(this.file());
@@ -41,7 +59,11 @@ export class HeaderComponent {
   }
 
   async deleteFile() {
-    const confirmed = window.confirm('Are you sure you want to permanently delete this file?');
+    const confirmed = window.confirm(
+      this.file().absPath
+        ? `Move "${this.file().name}" to the Recycle Bin?`
+        : 'Are you sure you want to permanently delete this file?',
+    );
     if (!confirmed) return;
     await this.filesService.deleteFile(this.file());
     this.dialogRef.close();

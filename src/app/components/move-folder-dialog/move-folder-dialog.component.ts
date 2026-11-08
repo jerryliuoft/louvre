@@ -6,7 +6,6 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { FileSystemService } from '../../services/file-system.service';
 
 @Component({
   selector: 'app-move-folder-dialog',
@@ -27,7 +26,7 @@ import { FileSystemService } from '../../services/file-system.service';
     </h2>
     <mat-dialog-content>
       <div style="margin-bottom: 16px; color: rgba(255, 255, 255, 0.7);">
-        Moving to: <strong>{{ data.destHandle.name }}</strong>
+        Moving to: <strong>{{ data.destName }}</strong>
       </div>
 
       <mat-form-field appearance="outline" style="width: 100%;">
@@ -77,9 +76,12 @@ import { FileSystemService } from '../../services/file-system.service';
   ],
 })
 export class MoveFolderDialogComponent implements OnInit {
-  public data = inject(MAT_DIALOG_DATA);
+  public data = inject<{
+    folderName: string;
+    destName: string;
+    exists: (name: string) => Promise<boolean>;
+  }>(MAT_DIALOG_DATA);
   private dialogRef = inject(MatDialogRef<MoveFolderDialogComponent>);
-  private fileSystemService = inject(FileSystemService);
 
   newName: string = '';
   alreadyExists: boolean = false;
@@ -94,10 +96,7 @@ export class MoveFolderDialogComponent implements OnInit {
       this.alreadyExists = false;
       return;
     }
-    this.alreadyExists = await this.fileSystemService.exists(
-      this.data.destHandle,
-      this.newName.trim(),
-    );
+    this.alreadyExists = await this.data.exists(this.newName.trim());
   }
 
   onCancel() {

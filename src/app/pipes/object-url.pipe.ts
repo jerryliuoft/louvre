@@ -1,6 +1,13 @@
 import { Pipe, PipeTransform, OnDestroy, ChangeDetectorRef } from '@angular/core';
 import { ObjectUrlService } from '../services/object-url.service';
+import { DesktopService } from '../services/desktop.service';
+import { FileWithType } from '../models/file.model';
 
+/**
+ * Turns a file into a URL an <img>/<video> can load.
+ * Desktop: an asset:// URL streamed straight from disk.
+ * Browser: a blob: URL created from the FileSystemFileHandle.
+ */
 @Pipe({
   name: 'objectUrl',
   standalone: true,
@@ -8,15 +15,27 @@ import { ObjectUrlService } from '../services/object-url.service';
 })
 export class ObjectUrlPipe implements PipeTransform, OnDestroy {
   private currentHandle?: FileSystemFileHandle;
+  private currentAbsPath?: string;
   private currentUrl: string | null = null;
   private disposed = false;
 
   constructor(
     private objectUrlService: ObjectUrlService,
+    private desktop: DesktopService,
     private cdr: ChangeDetectorRef,
   ) {}
 
-  transform(handle: FileSystemFileHandle | undefined): string | null {
+  transform(file: FileWithType | undefined | null): string | null {
+    if (file?.absPath) {
+      if (this.currentAbsPath !== file.absPath) {
+        this.cleanup();
+        this.currentAbsPath = file.absPath;
+        this.currentUrl = this.desktop.mediaUrl(file.absPath);
+      }
+      return this.currentUrl;
+    }
+
+    const handle = file?.handle;
     if (!handle) {
       this.cleanup();
       return null;
@@ -49,6 +68,7 @@ export class ObjectUrlPipe implements PipeTransform, OnDestroy {
       this.objectUrlService.releaseUrl(this.currentHandle);
       this.currentHandle = undefined;
     }
+    this.currentAbsPath = undefined;
     this.currentUrl = null;
   }
 }

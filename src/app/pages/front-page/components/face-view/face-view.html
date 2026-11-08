@@ -83,21 +83,21 @@
       "
       [style.borderColor]="filesService.targetFaceDescriptor() === face.descriptor ? '#ffd740' : 'transparent'"
       [style.transform]="'scale(1)'"
-      onmouseover="
-        this.style.transform = 'scale(1.05)';
-        this.style.borderColor = 'rgba(255, 215, 64, 0.5)';
+      (mouseover)="
+        $any($event.currentTarget).style.transform = 'scale(1.05)';
+        $any($event.currentTarget).style.borderColor = 'rgba(255, 215, 64, 0.5)'
       "
-      onmouseout="
-        this.style.transform = 'scale(1)';
-        this.style.borderColor = 'transparent';
+      (mouseout)="
+        $any($event.currentTarget).style.transform = 'scale(1)';
+        $any($event.currentTarget).style.borderColor = 'transparent'
       "
       (click)="selectFace(face.descriptor)"
     >
-      @if(face.file.handle && face.box) {
-      <app-face-thumbnail [fileHandle]="face.file.handle" [box]="face.box"></app-face-thumbnail>
-      } @else if(face.file.handle) {
+      @if((face.file.handle || face.file.absPath) && face.box) {
+      <app-face-thumbnail [file]="face.file" [box]="face.box"></app-face-thumbnail>
+      } @else if(face.file.handle || face.file.absPath) {
       <img
-        [src]="face.file.handle | objectUrl"
+        [src]="face.file | objectUrl"
         style="
           width: 100%;
           height: 100%;

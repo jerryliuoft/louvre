@@ -9,11 +9,11 @@
   (keydown)="onKeyDown($event)"
 >
   @if (isImg()) {
-    <img #mainImage [src]="file().handle | objectUrl" [ngStyle]="customStyle()" />
+    <img #mainImage [src]="file() | objectUrl" [ngStyle]="customStyle()" />
   } @else {
     <video
       #mainImage
-      [src]="file().handle | objectUrl"
+      [src]="file() | objectUrl"
       [ngStyle]="customStyle()"
       [muted]="displayService.muted()"
       controls

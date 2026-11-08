@@ -11,6 +11,20 @@
         >
           <mat-icon>content_copy</mat-icon>
         </button>
+        @if (filesService.desktop.isDesktop) {
+          <button
+            mat-icon-button
+            matTooltip="Show folder in Explorer"
+            (click)="filesService.revealInExplorer(filesService.folderAbsPath(entry[0]))"
+          >
+            <mat-icon>drive_folder_upload</mat-icon>
+          </button>
+          @if (entry[0] !== '/') {
+            <button mat-icon-button matTooltip="Rename folder" (click)="renameFolder(entry[0])">
+              <mat-icon>drive_file_rename_outline</mat-icon>
+            </button>
+          }
+        }
         <button
           mat-icon-button
           class="delete-folder-btn"

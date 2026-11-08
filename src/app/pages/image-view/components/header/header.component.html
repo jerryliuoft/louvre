@@ -35,10 +35,7 @@
             style="display: flex; align-items: center; gap: 8px; width: auto; padding: 4px 16px"
           >
             <div style="width: 40px; height: 40px">
-              <app-face-thumbnail
-                [fileHandle]="file().handle!"
-                [box]="face.box"
-              ></app-face-thumbnail>
+              <app-face-thumbnail [file]="file()" [box]="face.box"></app-face-thumbnail>
             </div>
             <span>Person {{ $index + 1 }}</span>
           </button>
@@ -46,7 +43,28 @@
       </mat-menu>
     }
   </div>
-  <div>
+  <div class="flex-container align-items-center">
+    @if (file().absPath) {
+      <button
+        mat-icon-button
+        (click)="filesService.openInDefaultApp(file())"
+        aria-label="Open in the default app"
+        matTooltip="Open in default app"
+      >
+        <mat-icon>open_in_new</mat-icon>
+      </button>
+      <button
+        mat-icon-button
+        (click)="filesService.revealInExplorer(file().absPath)"
+        aria-label="Show in Explorer"
+        matTooltip="Show in Explorer"
+      >
+        <mat-icon>drive_folder_upload</mat-icon>
+      </button>
+      <button mat-icon-button (click)="renameFile()" aria-label="Rename file" matTooltip="Rename">
+        <mat-icon>drive_file_rename_outline</mat-icon>
+      </button>
+    }
     <button
       mat-icon-button
       (click)="deleteFile()"

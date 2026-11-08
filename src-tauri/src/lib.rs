@@ -1,0 +1,31 @@
+mod open;
+mod ops;
+mod roots;
+mod scan;
+
+use tauri::Manager;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let roots = roots::load(app.handle());
+            app.manage(roots);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            open::pick_folder,
+            open::check_root,
+            open::open_path,
+            open::reveal_path,
+            scan::scan_dir,
+            ops::rename_path,
+            ops::path_exists,
+            ops::move_path,
+            ops::delete_path,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Louvre");
+}

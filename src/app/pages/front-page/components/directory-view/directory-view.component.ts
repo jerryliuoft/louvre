@@ -1,3 +1,6 @@
+import { MatDialog } from '@angular/material/dialog';
+import { firstValueFrom } from 'rxjs';
+import { RenameDialogComponent } from '../../../../components/rename-dialog/rename-dialog.component';
 import { Component, computed } from '@angular/core';
 
 import { FilesService } from '../../../../services/files.service';
@@ -43,6 +46,7 @@ export class DirectoryViewComponent {
     protected filesService: FilesService,
     protected displayService: DisplayService,
     private snackBar: MatSnackBar,
+    private dialog: MatDialog,
   ) {}
 
   getMediaPreview(files: FileWithType[]) {
@@ -59,7 +63,8 @@ export class DirectoryViewComponent {
 
   async copyFolderPath(folderPath: string) {
     const pathToCopy =
-      !folderPath || folderPath === '/' ? this.filesService.currentPath() : folderPath;
+      this.filesService.folderAbsPath(folderPath) ??
+      (!folderPath || folderPath === '/' ? this.filesService.currentPath() : folderPath);
     try {
       await navigator.clipboard.writeText(pathToCopy);
       this.snackBar.open(`Copied: ${pathToCopy}`, 'Close', { duration: 2500 });
@@ -69,10 +74,21 @@ export class DirectoryViewComponent {
     }
   }
 
+  async renameFolder(folderPath: string) {
+    const ref = this.dialog.open(RenameDialogComponent, {
+      data: { name: folderPath.split('/').pop() || folderPath, kind: 'folder' },
+      width: '400px',
+    });
+    const newName = await firstValueFrom(ref.afterClosed());
+    if (newName) await this.filesService.renameFolder(folderPath, newName);
+  }
+
   async deleteFolder(folderPath: string) {
     const folderName = folderPath.split('/').pop() || folderPath;
     const confirmed = window.confirm(
-      `Are you sure you want to permanently delete the folder "${folderName}" and all its contents? This cannot be undone.`,
+      this.filesService.desktop.isDesktop
+        ? `Move the folder "${folderName}" and all its contents to the Recycle Bin?`
+        : `Are you sure you want to permanently delete the folder "${folderName}" and all its contents? This cannot be undone.`,
     );
     if (!confirmed) return;
     await this.filesService.deleteFolder(folderPath);

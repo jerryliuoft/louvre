@@ -12,7 +12,8 @@ import { FilesService } from '../../services/files.service';
   template: `
     <div
       class="file-item flex-container flex-column align-items-center gap-xs"
-      [matTooltip]="file().name"
+      [matTooltip]="file().absPath ? 'Open ' + file().name : file().name"
+      (click)="open()"
     >
       <div class="icon-container flex-container align-items-center justify-content-center">
         <mat-icon class="file-icon">{{ getIcon() }}</mat-icon>
@@ -69,6 +70,10 @@ import { FilesService } from '../../services/files.service';
 export class GenericFileItemComponent {
   file = input.required<FileWithType>();
   private filesService = inject(FilesService);
+
+  open() {
+    this.filesService.openInDefaultApp(this.file());
+  }
 
   getIcon(): string {
     const ext = this.file().name.split('.').pop()?.toLowerCase();

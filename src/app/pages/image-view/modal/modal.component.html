@@ -24,9 +24,9 @@
       (click)="currentFile.set(preview)"
     >
       @if (isVideo(preview)) {
-        <video [src]="preview.handle | objectUrl" muted></video>
+        <video [src]="preview | objectUrl" muted></video>
       } @else {
-        <img [src]="preview.handle | objectUrl" />
+        <img [src]="preview | objectUrl" />
       }
     </div>
   }

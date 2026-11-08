@@ -88,12 +88,12 @@
         </button>
         @if (filesService.moveDestinations().length > 0) {
           <mat-divider></mat-divider>
-          @for (dest of filesService.moveDestinations(); track dest.name) {
+          @for (dest of filesService.moveDestinations(); track dest.absPath ?? dest.name) {
             <button
               mat-menu-item
               [matTooltip]="dest.fullPath || dest.name"
               [matTooltipShowDelay]="250"
-              (click)="filesService.moveCurrentFolder(dest.handle)"
+              (click)="filesService.moveCurrentFolder(dest)"
             >
               <mat-icon>folder</mat-icon>
               <span>Move to {{ dest.name }}</span>
