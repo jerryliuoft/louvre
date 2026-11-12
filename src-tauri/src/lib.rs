@@ -18,10 +18,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             open::pick_folder,
             open::check_root,
+            open::open_parent,
             open::open_path,
             open::reveal_path,
             scan::scan_dir,
-            ops::rename_path,
             ops::path_exists,
             ops::move_path,
             ops::delete_path,

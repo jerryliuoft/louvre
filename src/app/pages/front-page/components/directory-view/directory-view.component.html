@@ -5,32 +5,31 @@
       <div class="flex-container align-items-center">
         <button
           mat-icon-button
-          class="copy-folder-btn"
-          matTooltip="Copy folder path"
-          (click)="copyFolderPath(entry[0])"
+          class="open-folder-btn"
+          matTooltip="Open folder in Explorer"
+          (click)="filesService.openFolder(filesService.folderAbsPath(entry[0]))"
         >
-          <mat-icon>content_copy</mat-icon>
+          <mat-icon>folder_open</mat-icon>
         </button>
-        <button
-          mat-icon-button
-          matTooltip="Show folder in Explorer"
-          (click)="filesService.revealInExplorer(filesService.folderAbsPath(entry[0]))"
-        >
-          <mat-icon>drive_folder_upload</mat-icon>
-        </button>
-        @if (entry[0] !== '/') {
-          <button mat-icon-button matTooltip="Rename folder" (click)="renameFolder(entry[0])">
-            <mat-icon>drive_file_rename_outline</mat-icon>
+        @if (!filesService.isRootFolder(entry[0])) {
+          <button
+            mat-icon-button
+            matTooltip="Move folder"
+            [matMenuTriggerFor]="moveMenu"
+            [matMenuTriggerData]="{ folder: entry[0] }"
+            [disabled]="filesService.isMoving()"
+          >
+            <mat-icon>drive_file_move</mat-icon>
+          </button>
+          <button
+            mat-icon-button
+            class="delete-folder-btn"
+            matTooltip="Delete this folder"
+            (click)="deleteFolder(entry[0])"
+          >
+            <mat-icon>delete_outline</mat-icon>
           </button>
         }
-        <button
-          mat-icon-button
-          class="delete-folder-btn"
-          matTooltip="Delete this folder"
-          (click)="deleteFolder(entry[0])"
-        >
-          <mat-icon>delete_outline</mat-icon>
-        </button>
       </div>
     </div>
     <div class="flex-container gap-md flex-wrap">
@@ -55,3 +54,30 @@
     <app-empty-state></app-empty-state>
   }
 </div>
+
+<mat-menu #moveMenu="matMenu">
+  <ng-template matMenuContent let-folder="folder">
+    <div mat-menu-item disabled class="move-menu-title">
+      <strong>Moving:</strong> {{ folder.split('/').pop() }}
+    </div>
+    <mat-divider></mat-divider>
+    <button mat-menu-item (click)="filesService.pickMoveDestination(folder)">
+      <mat-icon>create_new_folder</mat-icon>
+      <span>Pick new destination...</span>
+    </button>
+    @if (filesService.moveDestinations().length > 0) {
+      <mat-divider></mat-divider>
+      @for (dest of filesService.moveDestinations(); track dest.absPath) {
+        <button
+          mat-menu-item
+          [matTooltip]="dest.absPath"
+          [matTooltipShowDelay]="250"
+          (click)="filesService.moveFolderTo(folder, dest)"
+        >
+          <mat-icon>folder</mat-icon>
+          <span>Move to {{ dest.name }}</span>
+        </button>
+      }
+    }
+  </ng-template>
+</mat-menu>

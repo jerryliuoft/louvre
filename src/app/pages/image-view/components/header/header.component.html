@@ -15,33 +15,6 @@
     >
       <mat-icon>folder_open</mat-icon>
     </button>
-
-    @if (file().faces && file().faces!.length > 0) {
-      <button
-        mat-icon-button
-        [matMenuTriggerFor]="faceMenu"
-        aria-label="Filter gallery by people in this photo"
-        mat-tooltip="Show only photos of people in this image"
-        color="primary"
-      >
-        <mat-icon>face</mat-icon>
-      </button>
-
-      <mat-menu #faceMenu="matMenu" xPosition="before">
-        @for (face of file().faces; track $index) {
-          <button
-            mat-menu-item
-            (click)="filterByFaces(face.descriptor)"
-            style="display: flex; align-items: center; gap: 8px; width: auto; padding: 4px 16px"
-          >
-            <div style="width: 40px; height: 40px">
-              <app-face-thumbnail [file]="file()" [box]="face.box"></app-face-thumbnail>
-            </div>
-            <span>Person {{ $index + 1 }}</span>
-          </button>
-        }
-      </mat-menu>
-    }
   </div>
   <div class="flex-container align-items-center">
     <button
@@ -60,9 +33,39 @@
     >
       <mat-icon>drive_folder_upload</mat-icon>
     </button>
-    <button mat-icon-button (click)="renameFile()" aria-label="Rename file" matTooltip="Rename">
-      <mat-icon>drive_file_rename_outline</mat-icon>
+    <button
+      mat-icon-button
+      [matMenuTriggerFor]="moveMenu"
+      [disabled]="filesService.isMoving()"
+      aria-label="Move file"
+      matTooltip="Move to another folder"
+    >
+      <mat-icon>drive_file_move</mat-icon>
     </button>
+    <mat-menu #moveMenu="matMenu" xPosition="before">
+      <div mat-menu-item disabled class="move-menu-title">
+        <strong>Moving:</strong> {{ file().name }}
+      </div>
+      <mat-divider></mat-divider>
+      <button mat-menu-item (click)="pickDestination()">
+        <mat-icon>create_new_folder</mat-icon>
+        <span>Pick new destination...</span>
+      </button>
+      @if (filesService.moveDestinations().length > 0) {
+        <mat-divider></mat-divider>
+        @for (dest of filesService.moveDestinations(); track dest.absPath) {
+          <button
+            mat-menu-item
+            [matTooltip]="dest.absPath"
+            [matTooltipShowDelay]="250"
+            (click)="moveTo(dest)"
+          >
+            <mat-icon>folder</mat-icon>
+            <span>Move to {{ dest.name }}</span>
+          </button>
+        }
+      }
+    </mat-menu>
     <button
       mat-icon-button
       (click)="deleteFile()"

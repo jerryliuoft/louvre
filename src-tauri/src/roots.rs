@@ -16,7 +16,21 @@ const ROOTS_FILE: &str = "approved_roots.json";
 #[derive(Default)]
 pub struct Roots(pub Mutex<Vec<PathBuf>>);
 
+/// Test mode (debug builds only): `LOUVRE_TEST_ROOT` names a sample-media folder.
+/// The folder picker returns it without showing a dialog, it is the only approved
+/// root, and nothing is read from or written to the real approved-roots file.
+pub fn test_root() -> Option<PathBuf> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    let dir = std::env::var_os("LOUVRE_TEST_ROOT")?;
+    dunce::canonicalize(dir).ok().filter(|p| p.is_dir())
+}
+
 fn roots_file<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
+    if test_root().is_some() {
+        return None;
+    }
     app.path().app_data_dir().ok().map(|d| d.join(ROOTS_FILE))
 }
 
@@ -26,6 +40,7 @@ pub fn load<R: Runtime>(app: &AppHandle<R>) -> Roots {
         .and_then(|f| fs::read_to_string(f).ok())
         .and_then(|s| serde_json::from_str::<Vec<PathBuf>>(&s).ok())
         .unwrap_or_default();
+    roots.extend(test_root());
     roots.retain(|p| p.is_dir());
     for r in &roots {
         let _ = app.asset_protocol_scope().allow_directory(r, true);

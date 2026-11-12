@@ -2,7 +2,7 @@
   padding: 12px;
 }
 
-.copy-folder-btn,
+.open-folder-btn,
 .delete-folder-btn {
   opacity: 0.4;
   transition:
@@ -15,7 +15,7 @@
   }
 }
 
-.copy-folder-btn:hover {
+.open-folder-btn:hover {
   color: #64b5f6;
 }
 
@@ -45,4 +45,10 @@
       height: 18px;
     }
   }
+}
+
+.move-menu-title {
+  opacity: 1;
+  color: white;
+  cursor: default;
 }

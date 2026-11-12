@@ -1,4 +1,4 @@
-import { Component, HostListener, effect } from '@angular/core';
+import { Component, HostListener, ChangeDetectionStrategy } from '@angular/core';
 import { ItemViewComponent } from './components/item-view/item-view.component';
 import { MatSidenavModule } from '@angular/material/sidenav';
 import { DisplayConfigsComponent } from './components/display-configs/display-configs.component';
@@ -7,7 +7,6 @@ import { DirectoryViewComponent } from './components/directory-view/directory-vi
 import { HeaderComponent } from './components/header/header.component';
 import { FilesService } from '../../services/files.service';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { FaceViewComponent } from './components/face-view/face-view';
 
 @Component({
   selector: 'app-front-page',
@@ -18,28 +17,17 @@ import { FaceViewComponent } from './components/face-view/face-view';
     MatSidenavModule,
     DisplayConfigsComponent,
     DirectoryViewComponent,
-    FaceViewComponent,
     MatProgressSpinnerModule,
   ],
   templateUrl: './front-page.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './front-page.component.scss',
 })
 export class FrontPageComponent {
   constructor(
     protected displayService: DisplayService,
     protected filesService: FilesService,
-  ) {
-    effect(() => {
-      const currentPath = this.filesService.currentPath();
-      const subPathFilter = this.filesService.subPathFilter();
-
-      if (subPathFilter && subPathFilter !== '' && subPathFilter !== currentPath) {
-        this.displayService.displayType.set('item');
-      } else {
-        this.displayService.displayType.set('folder');
-      }
-    });
-  }
+  ) {}
 
   @HostListener('window:keydown', ['$event'])
   handleKeyDown(event: KeyboardEvent) {
@@ -79,10 +67,7 @@ export class FrontPageComponent {
       }
     } else if (event.key === 'ArrowRight') {
       event.preventDefault();
-      const totalItems =
-        this.displayService.displayType() === 'folder'
-          ? this.filesService.displayedDirectories().length
-          : this.filesService.imagesOrdered().length;
+      const totalItems = this.filesService.pageableCount();
       const maxPage = Math.ceil(totalItems / this.displayService.pageSize()) - 1;
       const newIndex = this.displayService.pageIndex() + 1;
       if (newIndex <= maxPage) {

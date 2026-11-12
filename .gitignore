@@ -44,3 +44,9 @@ Thumbs.db
 
 # Tauri
 /src-tauri/target
+
+# Test data (npm run sample-media / desktop:test)
+/sample-media
+/.test-profile
+/sample-media-unicode
+/release

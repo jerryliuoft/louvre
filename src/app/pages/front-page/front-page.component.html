@@ -9,10 +9,8 @@
         <mat-spinner [diameter]="40"></mat-spinner>
       </div>
     }
-    @if (displayService.displayType() === 'item') {
+    @if (filesService.showFlatGrid()) {
       <app-item-view></app-item-view>
-    } @else if (displayService.displayType() === 'faces') {
-      <app-face-view></app-face-view>
     } @else {
       <app-directory-view></app-directory-view>
     }

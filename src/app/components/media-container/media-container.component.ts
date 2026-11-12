@@ -1,4 +1,4 @@
-import { Component, computed, input } from '@angular/core';
+import { Component, computed, input, ChangeDetectionStrategy } from '@angular/core';
 
 import { DisplayService } from '../../services/display.service';
 import { ImageViewService } from '../../services/image-view.service';
@@ -20,6 +20,7 @@ const SUPPORTED_VIDEO_TYPES = {
   standalone: true,
   imports: [MatIconModule, ObjectUrlPipe, AutoplayInViewDirective],
   templateUrl: './media-container.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './media-container.component.scss',
 })
 export class MediaContainerComponent {

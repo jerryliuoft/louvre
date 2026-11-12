@@ -1,17 +1,15 @@
-import { Component, inject, input } from '@angular/core';
+import { Component, inject, input, ChangeDetectionStrategy } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { MatMenuModule } from '@angular/material/menu';
 
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { MatDialog, MatDialogRef } from '@angular/material/dialog';
-import { firstValueFrom } from 'rxjs';
-import { RenameDialogComponent } from '../../../../components/rename-dialog/rename-dialog.component';
+import { MatDialogRef } from '@angular/material/dialog';
+import { MatDividerModule } from '@angular/material/divider';
 import { ModalComponent } from '../../modal/modal.component';
 import { FileWithType } from '../../../../models/file.model';
-import { FilesService } from '../../../../services/files.service';
-import { FaceThumbnailComponent } from '../../../../components/face-thumbnail/face-thumbnail.component';
+import { FilesService, RecentDirectory } from '../../../../services/files.service';
 
 @Component({
   selector: 'img-header',
@@ -22,39 +20,40 @@ import { FaceThumbnailComponent } from '../../../../components/face-thumbnail/fa
     MatIconModule,
     MatTooltipModule,
     MatMenuModule,
-    FaceThumbnailComponent,
+    MatDividerModule,
   ],
+  styles: [
+    `
+      .move-menu-title {
+        opacity: 1;
+        color: white;
+        cursor: default;
+      }
+    `,
+  ],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './header.component.html',
 })
 export class HeaderComponent {
   file = input.required<FileWithType>();
   dialogRef = inject(MatDialogRef<ModalComponent>);
   filesService = inject(FilesService);
-  private dialog = inject(MatDialog);
 
-  async renameFile() {
+  /** Moves the file and closes the viewer, like delete does. */
+  moveTo(dest: RecentDirectory) {
+    this.filesService.moveFileTo(this.file(), dest);
+    this.dialogRef.close();
+  }
+
+  async pickDestination() {
     const file = this.file();
-    const ref = this.dialog.open(RenameDialogComponent, {
-      data: { name: file.name, kind: 'file' },
-      width: '400px',
-    });
-    const newName = await firstValueFrom(ref.afterClosed());
-    if (!newName) return;
-    const updated = await this.filesService.renameFile(file, newName);
-    if (updated) {
-      // Keep the viewer open on the renamed file.
-      this.dialogRef.componentInstance.currentFile.set(updated);
-    }
+    this.dialogRef.close();
+    await this.filesService.pickFileMoveDestination(file);
   }
 
   goToFolder() {
     this.filesService.goToFolder(this.file());
     this.dialogRef.close();
-  }
-
-  filterByFaces(descriptor: Float32Array) {
-    this.filesService.targetFaceDescriptor.set(descriptor);
-    this.dialogRef.close(); // Close viewer to see the filtered gallery
   }
 
   async deleteFile() {

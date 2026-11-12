@@ -1,4 +1,4 @@
-//! Move, rename and delete, done with the OS's own file operations.
+//! Move and delete, done with the OS's own file operations.
 
 use std::fs;
 use std::io;
@@ -26,33 +26,26 @@ fn validate_name(name: &str) -> Result<&str, String> {
     Ok(name)
 }
 
-fn ensure_not_root(roots: &Roots, path: &Path) -> Result<(), String> {
-    if roots.0.lock().unwrap().iter().any(|r| r == path) {
-        return Err("You can't do that to a folder you opened as a root".into());
+/// Moves and deletes must target something *inside* an approved root, never a root itself.
+///
+/// Checking "strictly inside some root" (rather than "not on the roots list") matters because
+/// every folder ever picked in the dialog is approved, including move destinations: a folder
+/// picked once can later be an ordinary subfolder of the folder that's open, and must stay movable.
+fn ensure_inside_root(roots: &Roots, path: &Path) -> Result<(), String> {
+    let inside = roots
+        .0
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|r| path != r && path.starts_with(r));
+    if !inside {
+        return Err("You can't move or delete the folder you opened".into());
     }
     Ok(())
 }
 
 fn to_string(p: &Path) -> String {
     p.to_string_lossy().into_owned()
-}
-
-/// Rename a file or folder in place. Returns the new absolute path.
-#[tauri::command]
-pub fn rename_path(path: String, new_name: String, roots: State<'_, Roots>) -> Result<String, String> {
-    let src = ensure_allowed(&roots, &path)?;
-    ensure_not_root(&roots, &src)?;
-    let new_name = validate_name(&new_name)?;
-    let parent = src.parent().ok_or("Path has no parent folder")?;
-    let dest = parent.join(new_name);
-
-    // Allow case-only renames on case-insensitive file systems ("a.jpg" -> "A.jpg").
-    let same_entry = dunce::canonicalize(&dest).map(|d| d == src).unwrap_or(false);
-    if dest.exists() && !same_entry {
-        return Err(format!("\"{new_name}\" already exists"));
-    }
-    fs::rename(&src, &dest).map_err(|e| e.to_string())?;
-    Ok(to_string(&dest))
 }
 
 /// Does `name` already exist inside `dir`?
@@ -74,10 +67,13 @@ pub async fn move_path(
     roots: State<'_, Roots>,
 ) -> Result<String, String> {
     let src = ensure_allowed(&roots, &src)?;
-    ensure_not_root(&roots, &src)?;
+    ensure_inside_root(&roots, &src)?;
     let dest_dir = ensure_allowed(&roots, &dest_dir)?;
     if !dest_dir.is_dir() {
-        return Err(format!("Destination is not a folder: {}", dest_dir.display()));
+        return Err(format!(
+            "Destination is not a folder: {}",
+            dest_dir.display()
+        ));
     }
     let name = match &new_name {
         Some(n) => validate_name(n)?.to_string(),
@@ -97,7 +93,11 @@ pub async fn move_path(
 
     tauri::async_runtime::spawn_blocking(move || {
         let total = count_files(&src);
-        let mut progress = Mover { done: 0, total, channel: Some(on_progress) };
+        let mut progress = Mover {
+            done: 0,
+            total,
+            channel: Some(on_progress),
+        };
         progress.send();
         move_entry(&src, &dest, &mut progress).map_err(|e| e.to_string())?;
         progress.done = progress.total;
@@ -110,9 +110,13 @@ pub async fn move_path(
 
 /// Delete a file or folder: to the Recycle Bin by default, or permanently.
 #[tauri::command]
-pub async fn delete_path(path: String, permanent: bool, roots: State<'_, Roots>) -> Result<(), String> {
+pub async fn delete_path(
+    path: String,
+    permanent: bool,
+    roots: State<'_, Roots>,
+) -> Result<(), String> {
     let p = ensure_allowed(&roots, &path)?;
-    ensure_not_root(&roots, &p)?;
+    ensure_inside_root(&roots, &p)?;
     tauri::async_runtime::spawn_blocking(move || {
         if permanent {
             if p.is_dir() {
@@ -138,7 +142,10 @@ struct Mover {
 impl Mover {
     fn send(&self) {
         if let Some(c) = &self.channel {
-            let _ = c.send(Progress { done: self.done, total: self.total });
+            let _ = c.send(Progress {
+                done: self.done,
+                total: self.total,
+            });
         }
     }
     fn advance(&mut self, n: u64) {
@@ -159,14 +166,21 @@ fn count_files(p: &Path) -> u64 {
 
 fn is_cross_device(e: &io::Error) -> bool {
     // Windows: ERROR_NOT_SAME_DEVICE (17). Unix: EXDEV (18).
-    matches!(e.raw_os_error(), Some(17) if cfg!(windows)) || matches!(e.raw_os_error(), Some(18) if cfg!(unix))
+    matches!(e.raw_os_error(), Some(17) if cfg!(windows))
+        || matches!(e.raw_os_error(), Some(18) if cfg!(unix))
 }
 
 /// "photo.jpg" -> "photo (1).jpg", "photo (2).jpg", ... until the name is free.
 fn free_name(dest: &Path) -> PathBuf {
     let parent = dest.parent().unwrap_or(Path::new(""));
-    let stem = dest.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let ext = dest.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let stem = dest
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let ext = dest
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
     (1..)
         .map(|i| parent.join(format!("{stem} ({i}){ext}")))
         .find(|p| !p.exists())
@@ -195,7 +209,11 @@ fn move_entry(src: &Path, dest: &Path, progress: &mut Mover) -> io::Result<()> {
         Err(e) if is_cross_device(&e) => {
             if let Err(e) = copy_entry(src, dest, progress) {
                 // Leave the source untouched; clean up the partial copy.
-                let _ = if dest.is_dir() { fs::remove_dir_all(dest) } else { fs::remove_file(dest) };
+                let _ = if dest.is_dir() {
+                    fs::remove_dir_all(dest)
+                } else {
+                    fs::remove_file(dest)
+                };
                 return Err(e);
             }
             if src.is_dir() {
@@ -235,6 +253,20 @@ mod tests {
     }
 
     #[test]
+    fn approved_subfolders_can_still_be_moved() {
+        let roots = Roots(std::sync::Mutex::new(vec![
+            PathBuf::from(r"D:\Photos"),
+            // Picked earlier as a move destination, now just a subfolder of the open root
+            PathBuf::from(r"D:\Photos\Trips"),
+        ]));
+        assert!(ensure_inside_root(&roots, Path::new(r"D:\Photos\Trips")).is_ok());
+        assert!(ensure_inside_root(&roots, Path::new(r"D:\Photos\Trips4")).is_ok());
+        // The open root itself, and anything outside every root, stay off limits
+        assert!(ensure_inside_root(&roots, Path::new(r"D:\Photos")).is_err());
+        assert!(ensure_inside_root(&roots, Path::new(r"D:\Other")).is_err());
+    }
+
+    #[test]
     fn free_name_suffixes() {
         let dir = std::env::temp_dir().join(format!("louvre_test_{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
@@ -256,13 +288,20 @@ mod tests {
         fs::write(src.join("sub/b.jpg"), b"b").unwrap();
         fs::write(dest_parent.join("album/a.jpg"), b"old").unwrap();
 
-        let mut m = Mover { done: 0, total: count_files(&src), channel: None };
+        let mut m = Mover {
+            done: 0,
+            total: count_files(&src),
+            channel: None,
+        };
         assert_eq!(m.total, 2);
         move_entry(&src, &dest_parent.join("album"), &mut m).unwrap();
 
         assert!(!src.exists());
         assert_eq!(fs::read(dest_parent.join("album/a.jpg")).unwrap(), b"old");
-        assert_eq!(fs::read(dest_parent.join("album/a (1).jpg")).unwrap(), b"new");
+        assert_eq!(
+            fs::read(dest_parent.join("album/a (1).jpg")).unwrap(),
+            b"new"
+        );
         assert!(dest_parent.join("album/sub/b.jpg").exists());
         assert_eq!(m.done, 2);
         fs::remove_dir_all(&base).unwrap();
@@ -274,7 +313,11 @@ mod tests {
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(base.join("x")).unwrap();
         fs::write(base.join("x/f.png"), b"1").unwrap();
-        let mut m = Mover { done: 0, total: 1, channel: None };
+        let mut m = Mover {
+            done: 0,
+            total: 1,
+            channel: None,
+        };
         move_entry(&base.join("x"), &base.join("y"), &mut m).unwrap();
         assert!(base.join("y/f.png").exists() && !base.join("x").exists());
         fs::remove_dir_all(&base).unwrap();

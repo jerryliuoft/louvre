@@ -1,4 +1,19 @@
-<div class="flex-container align-items-center">
+<div class="flex-container align-items-center flex-wrap path-chips">
+  @for (dir of ancestors(); track dir.absPath) {
+    @if (dir.clickable) {
+      <button
+        type="button"
+        class="ancestor"
+        [title]="'Open ' + dir.absPath"
+        (click)="openAncestor(dir.absPath)"
+      >
+        {{ dir.name }}
+      </button>
+    } @else {
+      <span class="ancestor drive">{{ dir.name }}</span>
+    }
+    <span class="sep ancestor-sep">{{ sep() }}</span>
+  }
   @for (part of parsedPaths(); track part; let last = $last) {
     <mat-chip
       [style.cursor]="filesService.subPathFilter() === part ? 'default' : 'pointer'"
@@ -15,7 +30,7 @@
       {{ getChipTitle(part) }}
     </mat-chip>
     @if (!last) {
-      <span style="margin: 0 8px">/</span>
+      <span class="sep">{{ sep() }}</span>
     }
   }
 </div>

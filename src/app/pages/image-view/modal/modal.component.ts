@@ -1,4 +1,12 @@
-import { Component, inject, signal, OnInit, HostListener } from '@angular/core';
+import {
+  Component,
+  inject,
+  signal,
+  OnInit,
+  HostListener,
+  ViewChild,
+  ChangeDetectionStrategy,
+} from '@angular/core';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { ImageViewComponent } from '../image-view.component';
 import { FilesService } from '../../../services/files.service';
@@ -13,6 +21,7 @@ import { ObjectUrlPipe } from '../../../pipes/object-url.pipe';
   standalone: true,
   imports: [ImageViewComponent, MatButtonModule, MatIconModule, NgClass, ObjectUrlPipe],
   templateUrl: './modal.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './modal.component.scss',
 })
 export class ModalComponent implements OnInit {
@@ -21,6 +30,7 @@ export class ModalComponent implements OnInit {
   readonly dialogRef = inject(MatDialogRef<ModalComponent>);
 
   currentFile = signal<FileWithType | null>(null);
+  @ViewChild(ImageViewComponent) private imageView?: ImageViewComponent;
 
   ngOnInit() {
     this.currentFile.set(this.data.file);
@@ -89,12 +99,14 @@ export class ModalComponent implements OnInit {
     }
   }
 
+  /** ←/→: images go to the previous/next item; videos seek 5s until they're at the start/end. */
   @HostListener('window:keydown', ['$event'])
   handleKeyDown(event: KeyboardEvent) {
-    if (event.key === 'ArrowLeft') {
-      this.prev();
-    } else if (event.key === 'ArrowRight') {
-      this.next();
-    }
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault(); // stop the focused <video>'s own arrow-key seeking from doubling up
+    const direction = event.key === 'ArrowRight' ? 1 : -1;
+    if (this.imageView?.seekByKey(direction)) return;
+    if (direction > 0) this.next();
+    else this.prev();
   }
 }

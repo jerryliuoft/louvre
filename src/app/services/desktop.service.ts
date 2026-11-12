@@ -24,11 +24,14 @@ export class DesktopService {
     return invoke<string>('check_root', { path });
   }
 
-  /** Recursively scans a folder, streaming results in batches. Resolves with the total count. */
-  scanDir(root: string, onBatch: (entries: ScanEntry[]) => void): Promise<number> {
-    const channel = new Channel<ScanEntry[]>();
-    channel.onmessage = onBatch;
-    return invoke<number>('scan_dir', { root, onBatch: channel });
+  /** Recursively lists every file in a folder. */
+  scanDir(root: string): Promise<ScanEntry[]> {
+    return invoke<ScanEntry[]>('scan_dir', { root });
+  }
+
+  /** Approves a parent of an opened folder (clicked in the path bar). Returns its canonical path. */
+  openParent(path: string): Promise<string> {
+    return invoke<string>('open_parent', { path });
   }
 
   /** Opens a file or folder with the OS default app. */
@@ -39,11 +42,6 @@ export class DesktopService {
   /** Shows a file or folder selected in Explorer. */
   revealPath(path: string): Promise<void> {
     return invoke('reveal_path', { path });
-  }
-
-  /** Renames a file or folder in place. Resolves with the new absolute path. */
-  renamePath(path: string, newName: string): Promise<string> {
-    return invoke<string>('rename_path', { path, newName });
   }
 
   /** Whether `name` already exists inside `dir`. */
@@ -74,13 +72,6 @@ export class DesktopService {
   /** URL the webview can load directly from disk (streams, supports video seeking). */
   mediaUrl(absPath: string): string {
     return convertFileSrc(absPath);
-  }
-
-  /** Reads a file into a File object, e.g. for face detection. */
-  async readFile(absPath: string, name: string): Promise<File> {
-    const res = await fetch(this.mediaUrl(absPath));
-    if (!res.ok) throw new Error(`Failed to read ${absPath}: ${res.status}`);
-    return new File([await res.blob()], name);
   }
 
   /** Joins a root's absolute path with a relative forward-slash path. */

@@ -1,6 +1,5 @@
 import { Injectable, signal, computed } from '@angular/core';
 import { FileWithType } from '../models/file.model';
-import { FaceRecognitionService } from './face-recognition.service';
 import { DisplayService } from './display.service';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
@@ -41,24 +40,10 @@ export class FilesService {
   public subPathFilter = signal<string>('');
   private files_raw = signal<FileWithType[]>([]);
   public files_original = signal<FileWithType[]>([]);
-  public targetFaceDescriptor = signal<Float32Array | null>(null);
-
-  public isScanningFaces = signal(false);
-  public scanProgress = signal<{ current: number; total: number } | null>(null);
 
   public imagesOrdered = computed(() => {
     const filter = this.subPathFilter();
-    let raw_files = this.files_raw();
-
-    // Apply face filter if set
-    const targetFace = this.targetFaceDescriptor();
-    if (targetFace) {
-      raw_files = raw_files.filter((f) => {
-        const descriptorsToSearch = f.faces?.map((face: any) => face.descriptor);
-        if (!descriptorsToSearch) return false;
-        return this.faceRecognitionService.hasMatch(targetFace, descriptorsToSearch);
-      });
-    }
+    const raw_files = this.files_raw();
 
     if (!filter || filter === '/' || filter === this.currentPath()) {
       return raw_files.filter((f) => this.isMedia(f.name));
@@ -69,49 +54,40 @@ export class FilesService {
     return raw_files.filter((f) => this.isMedia(f.name) && f.path.startsWith(filter + '/'));
   });
 
-  public uniqueFaces = computed(() => {
-    // Generate a unique list of face descriptors for the side panel gallery
-    // O(n*m) simple clustering, where n is faces and m is unique faces
-    const unique: { descriptor: Float32Array; file: FileWithType; box?: any; count: number }[] = [];
-    const files = this.files_original(); // We extract faces from all files in the root dir
-
-    for (const file of files) {
-      if (file.faces && file.faces.length > 0) {
-        for (const face of file.faces) {
-          // Check if this descriptor matches any we already found
-          const matchIndex = unique.findIndex(
-            (u) =>
-              this.faceRecognitionService.computeSimilarity(face.descriptor, u.descriptor) > 0.55,
-          );
-          if (matchIndex === -1) {
-            // New unique face found
-            unique.push({ descriptor: face.descriptor, file, box: face.box, count: 1 });
-          } else {
-            // Known face found, increment count
-            unique[matchIndex].count++;
-          }
-        }
-      }
-    }
-
-    // Sort by most frequent faces
-    unique.sort((a, b) => b.count - a.count);
-
-    return unique;
-  });
-
   public directoryOrdered = signal<[string, FileWithType[]][]>([]);
   public displayedDirectories = computed(() => {
     const filter = this.subPathFilter();
-    const dirs = this.directoryOrdered();
-    if (!filter || filter === '/' || filter === this.currentPath()) {
-      return dirs;
+    const atRoot = !filter || filter === '/' || filter === this.currentPath();
+    // Only directories that are the selected subfolder or inside it. Paths are
+    // relative to the root, so a prefix check is enough.
+    const dirs = atRoot
+      ? this.directoryOrdered()
+      : this.directoryOrdered().filter(
+          ([path]) => path === filter || path.startsWith(filter + '/'),
+        );
+
+    const depth = this.displayService.folderDepth();
+    if (depth === null) return dirs;
+
+    // Merge every folder deeper than `depth` levels below the current folder into its
+    // ancestor at that depth, e.g. depth 1 at A shows A/a with everything in A/a/1, A/a/1/1...
+    // Groups keep the order of their first folder, so shuffling still works.
+    const keep = (atRoot ? 0 : filter.split('/').length) + depth;
+    const groups = new Map<string, FileWithType[]>();
+    for (const [path, files] of dirs) {
+      const key = path === '/' ? path : path.split('/').slice(0, keep).join('/');
+      const group = groups.get(key);
+      if (group) group.push(...files);
+      else groups.set(key, [...files]);
     }
-    // Only return directories that strictly match the selected subfolder
-    // or are children of it. Since the chips build up absolute relative
-    // paths from the root, we check if the path starts with the filter.
-    return dirs.filter(([path, _]) => path === filter || path.startsWith(filter + '/'));
+    return Array.from(groups.entries());
   });
+  /** Depth 0: one flat grid of items instead of folder groups. */
+  public showFlatGrid = computed(() => this.displayService.folderDepth() === 0);
+  /** Number of entries the paginator pages through in the current view. */
+  public pageableCount = computed(() =>
+    !this.showFlatGrid() ? this.displayedDirectories().length : this.imagesOrdered().length,
+  );
   public currentFolderName = computed(() => {
     const filter = this.subPathFilter();
     if (!filter) return '';
@@ -126,7 +102,6 @@ export class FilesService {
   public moveDestinations = signal<RecentDirectory[]>([]);
 
   constructor(
-    private faceRecognitionService: FaceRecognitionService,
     private dialog: MatDialog,
     private displayService: DisplayService,
     private snackBar: MatSnackBar,
@@ -192,30 +167,62 @@ export class FilesService {
     }
   }
 
-  async pickMoveDestination() {
+  /** True for the open root folder, which can't be moved from inside itself. */
+  isRootFolder(folderPath: string): boolean {
+    return !folderPath || folderPath === '/' || folderPath === this.currentPath();
+  }
+
+  /** Asks for a destination folder in the native picker and remembers it. */
+  private async pickDestination(): Promise<RecentDirectory | null> {
+    if (this.isMoving()) {
+      console.warn('A move operation is already in progress.');
+      return null;
+    }
+    try {
+      const absPath = await this.desktop.pickFolder();
+      if (!absPath) return null;
+      const dest = { name: this.basename(absPath), absPath };
+      await this.saveMoveDestination(dest);
+      return dest;
+    } catch (e) {
+      console.error('Error picking move destination directory', e);
+      return null;
+    }
+  }
+
+  async pickMoveDestination(folderPath: string) {
+    const dest = await this.pickDestination();
+    if (dest) await this.moveFolderTo(folderPath, dest);
+  }
+
+  async pickFileMoveDestination(file: FileWithType) {
+    const dest = await this.pickDestination();
+    if (dest) this.moveFileTo(file, dest);
+  }
+
+  /**
+   * Moves a single file into `dest` (an OS move on the same drive). A file with the same
+   * name already there is kept; the moved one gets a "name (1).ext" suffix.
+   */
+  moveFileTo(file: FileWithType, dest: RecentDirectory) {
     if (this.isMoving()) {
       console.warn('A move operation is already in progress.');
       return;
     }
-    try {
-      const absPath = await this.desktop.pickFolder();
-      if (!absPath) return;
-      const dest = { name: this.basename(absPath), absPath };
-      await this.saveMoveDestination(dest);
-      await this.moveCurrentFolder(dest);
-    } catch (e) {
-      console.error('Error picking move destination directory', e);
-    }
+    this.isMoving.set(true);
+    this.moveFolderName.set(file.name);
+    this.moveProgress.set({ current: 0, total: 0 });
+    this.setFilesAndCache(this.files_raw().filter((f) => f.path !== file.path));
+    this.runMove(file.absPath, dest, null).finally(() => {
+      this.moveProgress.set(null);
+      this.isMoving.set(false);
+      this.moveFolderName.set('');
+    });
   }
 
-  async moveCurrentFolder(dest: RecentDirectory) {
-    const currentSubPath = this.subPathFilter();
-    if (
-      !currentSubPath ||
-      currentSubPath === '' ||
-      currentSubPath === '/' ||
-      currentSubPath === this.currentPath()
-    ) {
+  /** Moves the folder at `folderPath` (relative to the root) into `dest`. */
+  async moveFolderTo(folderPath: string, dest: RecentDirectory) {
+    if (this.isRootFolder(folderPath)) {
       console.error('Cannot move the root directory.');
       return;
     }
@@ -229,7 +236,7 @@ export class FilesService {
       // 1. Prompt for rename/confirmation first (blocking — needs user input)
       const renameDialogRef = this.dialog.open(MoveFolderDialogComponent, {
         data: {
-          folderName: currentSubPath.split('/').pop()!,
+          folderName: folderPath.split('/').pop()!,
           destName: dest.absPath,
           exists: (name: string) => this.desktop.pathExists(dest.absPath, name).catch(() => false),
         },
@@ -242,10 +249,10 @@ export class FilesService {
         return;
       }
 
-      const parts = currentSubPath.split('/');
+      const parts = folderPath.split('/');
       const sourceDirName = parts.pop()!;
       const parentPath = parts.join('/');
-      const srcAbs = this.folderAbsPath(currentSubPath);
+      const srcAbs = this.folderAbsPath(folderPath);
       if (!srcAbs) return;
 
       // 2. Start the background move — UI stays interactive from here
@@ -253,14 +260,17 @@ export class FilesService {
       this.moveFolderName.set(sourceDirName);
       this.moveProgress.set({ current: 0, total: 0 });
 
-      // Navigate away from the folder being moved immediately
-      this.setNewDirectory(parentPath ? parentPath : this.currentPath());
+      // If we're viewing the moved folder (or something inside it), step out to its parent
+      const filter = this.subPathFilter();
+      if (filter === folderPath || filter.startsWith(folderPath + '/')) {
+        this.setNewDirectory(parentPath ? parentPath : this.currentPath());
+      }
 
       // Remove the moved folder's files from the view right away
-      this.removeFilesUnder(currentSubPath);
+      this.removeFilesUnder(folderPath);
 
       // Fire-and-forget the actual move
-      this.moveFolder(srcAbs, dest, targetDirName).finally(() => {
+      this.runMove(srcAbs, dest, targetDirName).finally(() => {
         this.moveProgress.set(null);
         this.isMoving.set(false);
         this.moveFolderName.set('');
@@ -273,12 +283,14 @@ export class FilesService {
     }
   }
 
-  private async moveFolder(srcAbs: string, dest: RecentDirectory, targetDirName: string) {
+  /** Moves a file or folder into `dest` (optionally renamed), then rescans the open root. */
+  private async runMove(srcAbs: string, dest: RecentDirectory, newName: string | null) {
     const sourceDirName = this.basename(srcAbs);
     try {
-      await this.desktop.movePath(srcAbs, dest.absPath, targetDirName, ({ done, total }) =>
-        this.moveProgress.set({ current: done, total }),
-      );
+      // Progress messages can arrive after the move resolves; ignore those.
+      await this.desktop.movePath(srcAbs, dest.absPath, newName, ({ done, total }) => {
+        if (this.isMoving()) this.moveProgress.set({ current: done, total });
+      });
       await this.saveMoveDestination(dest);
       this.snackBar.open(`Moved "${sourceDirName}" to "${dest.name}"`, 'Close', {
         duration: 3500,
@@ -320,71 +332,6 @@ export class FilesService {
     }
   }
 
-  /** Renames a file on disk. Returns the updated file, or null on failure. */
-  async renameFile(file: FileWithType, newName: string): Promise<FileWithType | null> {
-    try {
-      const newAbs = await this.desktop.renamePath(file.absPath, newName);
-      const slash = file.path.lastIndexOf('/');
-      const finalName = this.basename(newAbs);
-      const updated: FileWithType = {
-        ...file,
-        name: finalName,
-        path: slash > -1 ? `${file.path.substring(0, slash)}/${finalName}` : finalName,
-        absPath: newAbs,
-      };
-      this.setFilesAndCache(this.files_raw().map((f) => (f.path === file.path ? updated : f)));
-      return updated;
-    } catch (e) {
-      this.snackBar.open(`Could not rename "${file.name}": ${e}`, 'Close', { duration: 5000 });
-      return null;
-    }
-  }
-
-  /** Renames a folder on disk, keeping the current view pointed at it. */
-  async renameFolder(folderPath: string, newName: string): Promise<boolean> {
-    const abs = this.folderAbsPath(folderPath);
-    if (!abs || !folderPath || folderPath === '/' || folderPath === this.currentPath()) {
-      return false;
-    }
-    try {
-      const newAbs = await this.desktop.renamePath(abs, newName);
-      const finalName = this.basename(newAbs);
-      const slash = folderPath.lastIndexOf('/');
-      const newFolderPath =
-        slash > -1 ? `${folderPath.substring(0, slash)}/${finalName}` : finalName;
-      const oldPrefix = folderPath + '/';
-      const sep = newAbs.includes('\\') ? '\\' : '/';
-
-      const files = this.files_raw().map((f) => {
-        if (!f.path.startsWith(oldPrefix)) return f;
-        const rest = f.path.substring(oldPrefix.length);
-        return {
-          ...f,
-          path: `${newFolderPath}/${rest}`,
-          absPath: newAbs + sep + rest.split('/').join(sep),
-        };
-      });
-      this.directoryOrdered.update((dirs) =>
-        dirs.map(([p, fs]) => [
-          p === folderPath || p.startsWith(oldPrefix)
-            ? newFolderPath + p.substring(folderPath.length)
-            : p,
-          fs,
-        ]),
-      );
-      this.setFilesAndCache(files);
-
-      const filter = this.subPathFilter();
-      if (filter === folderPath || filter.startsWith(oldPrefix)) {
-        this.subPathFilter.set(newFolderPath + filter.substring(folderPath.length));
-      }
-      return true;
-    } catch (e) {
-      this.snackBar.open(`Could not rename folder: ${e}`, 'Close', { duration: 5000 });
-      return false;
-    }
-  }
-
   async pickNewDirectory() {
     this.isLoading.set(true);
     try {
@@ -393,6 +340,20 @@ export class FilesService {
       await this.openRoot({ name: this.basename(absPath), absPath });
     } catch (e) {
       console.error('Error picking directory', e);
+    } finally {
+      this.isLoading.set(false);
+    }
+  }
+
+  /** Reopens the app at a parent of the current folder, e.g. A\B when A\B\C is open. */
+  async openParentFolder(absPath: string) {
+    this.isLoading.set(true);
+    try {
+      const canon = await this.desktop.openParent(absPath);
+      await this.openRoot({ name: this.basename(canon), absPath: canon });
+      this.displayService.pageIndex.set(0);
+    } catch (e) {
+      this.snackBar.open(String(e), 'Close', { duration: 4000 });
     } finally {
       this.isLoading.set(false);
     }
@@ -450,6 +411,16 @@ export class FilesService {
       await this.desktop.openPath(file.absPath);
     } catch (e) {
       this.snackBar.open(`Could not open "${file.name}": ${e}`, 'Close', { duration: 4000 });
+    }
+  }
+
+  /** Opens a folder in Explorer (inside it, unlike revealInExplorer which selects it in its parent). */
+  async openFolder(absPath: string | null) {
+    if (!absPath) return;
+    try {
+      await this.desktop.openPath(absPath);
+    } catch (e) {
+      this.snackBar.open(`Could not open folder: ${e}`, 'Close', { duration: 4000 });
     }
   }
 
@@ -518,7 +489,7 @@ export class FilesService {
       if (cached && cached.length > 0) {
         this.files_original.set([...cached]);
         this.updateFileList(cached);
-        // Kick off background sync for new files AND missing face embeddings
+        // Pick up files added or removed since the cache was written
         this.backgroundSync(root, cacheKey, cached).catch((e) =>
           console.error('Background sync failed', e),
         );
@@ -534,11 +505,7 @@ export class FilesService {
 
   /** Lists every file under a root using the Rust scanner. */
   private async scanFiles(root: RecentDirectory): Promise<FileWithType[]> {
-    const files: FileWithType[] = [];
-    await this.desktop.scanDir(root.absPath, (batch) => {
-      for (const e of batch) files.push({ name: e.name, path: e.path, absPath: e.absPath });
-    });
-    return files;
+    return this.desktop.scanDir(root.absPath);
   }
 
   private async scanDirectoryAndCache(root: RecentDirectory, cacheKey: string) {
@@ -559,11 +526,7 @@ export class FilesService {
     cacheKey: string,
     cachedFiles: FileWithType[] = [],
   ) {
-    const cachedFileMap = new Map(cachedFiles.map((f) => [f.path, f]));
-    const files = (await this.scanFiles(root)).map((f) => ({
-      ...f,
-      faces: cachedFileMap.get(f.path)?.faces,
-    }));
+    const files = await this.scanFiles(root);
 
     // Replace the files
     const isUnchanged =
@@ -581,110 +544,6 @@ export class FilesService {
       await set(cacheKey, files);
     } catch (e) {
       console.warn('Failed to update cache', e);
-    }
-  }
-
-  async startFaceScan() {
-    if (this.isScanningFaces()) return;
-
-    const root = this.currentRoot();
-    if (!root) {
-      console.warn('Could not find root directory for scanning faces');
-      return;
-    }
-
-    const cacheKey = this.cacheKeyFor(root);
-    this.isScanningFaces.set(true);
-    try {
-      await this.backgroundFaceSync(cacheKey);
-    } catch (e) {
-      console.error('Manual face scan failed', e);
-    } finally {
-      this.isScanningFaces.set(false);
-      this.scanProgress.set(null);
-    }
-  }
-
-  async clearAllFaces() {
-    this.isLoading.set(true);
-    const root = this.currentRoot();
-    if (!root) {
-      console.warn('Could not find root directory for clearing faces');
-      this.isLoading.set(false);
-      return;
-    }
-
-    const cacheKey = this.cacheKeyFor(root);
-
-    const currentFiles = [...this.files_raw()];
-    for (let i = 0; i < currentFiles.length; i++) {
-      currentFiles[i] = { ...currentFiles[i], faces: undefined };
-    }
-
-    this.files_original.set([...currentFiles]);
-    this.updateFileList(currentFiles);
-
-    try {
-      await set(cacheKey, currentFiles);
-    } catch (e) {
-      console.warn('Failed to update cache after clearing faces', e);
-    }
-    this.isLoading.set(false);
-  }
-
-  private async backgroundFaceSync(cacheKey: string) {
-    if (!this.faceRecognitionService.isReady()) {
-      await this.faceRecognitionService.initialize();
-    }
-
-    const currentFiles = [...this.files_raw()];
-    let hasUpdates = false;
-
-    // Filter to those missing `faces`
-    const imagesToProcess = currentFiles.filter(
-      (f) => f.name.match(/\.(jpg|jpeg|png|webp|avif)$/i) && !f.faces,
-    );
-    this.scanProgress.set({ current: 0, total: imagesToProcess.length });
-    let processedCount = 0;
-
-    // We process sequentially or in small batches to avoid blocking the main thread too heavily
-    for (let i = 0; i < currentFiles.length; i++) {
-      const file = currentFiles[i];
-
-      // Only process images (skip video for now since extracting individual frames is much heavier)
-      const isImage = file.name.match(/\.(jpg|jpeg|png|webp|avif)$/i);
-
-      if (isImage && !file.faces) {
-        try {
-          const fileData = await this.desktop.readFile(file.absPath, file.name);
-          const faces = await this.faceRecognitionService.extractFacesFromFile(fileData);
-
-          currentFiles[i] = {
-            ...file,
-            faces: faces,
-          };
-          hasUpdates = true;
-        } catch (e) {
-          console.warn(`Failed to process faces for ${file.name}`, e);
-          // Mark as empty array so we don't try again next time
-          currentFiles[i] = { ...file, faces: [] };
-          hasUpdates = true;
-        } finally {
-          processedCount++;
-          this.scanProgress.set({ current: processedCount, total: imagesToProcess.length });
-        }
-      }
-    }
-
-    if (hasUpdates) {
-      this.files_original.set([...currentFiles]);
-      this.updateFileList(currentFiles);
-      try {
-        // Wait until IDB saves
-        await set(cacheKey, currentFiles);
-      } catch (e) {
-        console.warn('Failed to cache face embeddings', e);
-      }
     }
   }
 

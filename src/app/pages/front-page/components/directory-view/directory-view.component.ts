@@ -1,7 +1,4 @@
-import { MatDialog } from '@angular/material/dialog';
-import { firstValueFrom } from 'rxjs';
-import { RenameDialogComponent } from '../../../../components/rename-dialog/rename-dialog.component';
-import { Component, computed } from '@angular/core';
+import { Component, computed, ChangeDetectionStrategy } from '@angular/core';
 
 import { FilesService } from '../../../../services/files.service';
 import { MediaContainerComponent } from '../../../../components/media-container/media-container.component';
@@ -14,7 +11,8 @@ import { FileWithType } from '../../../../models/file.model';
 import { EmptyStateComponent } from '../empty-state/empty-state.component';
 import { GenericFileItemComponent } from '../../../../components/generic-file-item/generic-file-item.component';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
+import { MatMenuModule } from '@angular/material/menu';
+import { MatDividerModule } from '@angular/material/divider';
 
 @Component({
   selector: 'app-directory-view',
@@ -27,9 +25,11 @@ import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
     EmptyStateComponent,
     GenericFileItemComponent,
     MatTooltipModule,
-    MatSnackBarModule,
+    MatMenuModule,
+    MatDividerModule,
   ],
   templateUrl: './directory-view.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './directory-view.component.scss',
 })
 export class DirectoryViewComponent {
@@ -45,8 +45,6 @@ export class DirectoryViewComponent {
   constructor(
     protected filesService: FilesService,
     protected displayService: DisplayService,
-    private snackBar: MatSnackBar,
-    private dialog: MatDialog,
   ) {}
 
   getMediaPreview(files: FileWithType[]) {
@@ -59,28 +57,6 @@ export class DirectoryViewComponent {
 
   getOthers(files: FileWithType[]) {
     return files.filter((f) => !this.filesService.isMedia(f.name));
-  }
-
-  async copyFolderPath(folderPath: string) {
-    const pathToCopy =
-      this.filesService.folderAbsPath(folderPath) ??
-      (!folderPath || folderPath === '/' ? this.filesService.currentPath() : folderPath);
-    try {
-      await navigator.clipboard.writeText(pathToCopy);
-      this.snackBar.open(`Copied: ${pathToCopy}`, 'Close', { duration: 2500 });
-    } catch (e) {
-      console.error('Failed to copy folder path to clipboard', e);
-      this.snackBar.open('Failed to copy path to clipboard', 'Close', { duration: 2500 });
-    }
-  }
-
-  async renameFolder(folderPath: string) {
-    const ref = this.dialog.open(RenameDialogComponent, {
-      data: { name: folderPath.split('/').pop() || folderPath, kind: 'folder' },
-      width: '400px',
-    });
-    const newName = await firstValueFrom(ref.afterClosed());
-    if (newName) await this.filesService.renameFolder(folderPath, newName);
   }
 
   async deleteFolder(folderPath: string) {

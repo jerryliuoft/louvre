@@ -26,8 +26,9 @@ export class AutoplayInViewDirective implements OnInit, OnDestroy {
 
   constructor() {
     effect(() => {
-      // Re-evaluate playback when the global autoplay setting changes
+      // Re-evaluate playback when autoplay is toggled or the full-screen viewer opens/closes
       this.displayService.autoplayInView();
+      this.displayService.viewerOpen();
       this.updatePlayback();
     });
 
@@ -70,7 +71,11 @@ export class AutoplayInViewDirective implements OnInit, OnDestroy {
     const video = this.el.nativeElement;
     if (!video) return;
 
-    if (this.isInView && this.displayService.autoplayInView()) {
+    if (
+      this.isInView &&
+      this.displayService.autoplayInView() &&
+      !this.displayService.viewerOpen()
+    ) {
       if (video.paused) {
         const playPromise = video.play();
         if (playPromise !== undefined) {

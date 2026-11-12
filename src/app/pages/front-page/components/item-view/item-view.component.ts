@@ -1,4 +1,4 @@
-import { Component, computed } from '@angular/core';
+import { Component, computed, ChangeDetectionStrategy } from '@angular/core';
 import { FilesService } from '../../../../services/files.service';
 import { DisplayService } from '../../../../services/display.service';
 import { MediaContainerComponent } from '../../../../components/media-container/media-container.component';
@@ -10,6 +10,7 @@ import { EmptyStateComponent } from '../empty-state/empty-state.component';
   selector: 'app-item-view',
   standalone: true,
   imports: [MediaContainerComponent, MatIconModule, MatButtonModule, EmptyStateComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './item-view.component.html',
 })
 export class ItemViewComponent {
