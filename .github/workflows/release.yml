@@ -22,11 +22,17 @@ jobs:
       matrix:
         include:
           - os: ubuntu-24.04
-            name: linux
-            asset: release/Louvre
+            name: linux-x64
+            src: release/Louvre
+            asset: Louvre-ubuntu-x64
+          - os: ubuntu-24.04-arm
+            name: linux-arm64
+            src: release/Louvre
+            asset: Louvre-ubuntu-arm64
           - os: windows-latest
-            name: windows
-            asset: release/Louvre.exe
+            name: windows-x64
+            src: release/Louvre.exe
+            asset: Louvre.exe
 
     runs-on: ${{ matrix.os }}
 
@@ -71,10 +77,16 @@ jobs:
       - name: Build portable binary
         run: npm run desktop:build
 
+      - name: Stage release asset
+        shell: bash
+        run: |
+          mkdir -p dist-release
+          cp "${{ matrix.src }}" "dist-release/${{ matrix.asset }}"
+
       - uses: actions/upload-artifact@v4
         with:
           name: binary-${{ matrix.name }}
-          path: ${{ matrix.asset }}
+          path: dist-release/${{ matrix.asset }}
 
   release:
     needs: build
@@ -93,7 +105,7 @@ jobs:
           tag_name: ${{ inputs.tag }}
           name: Louvre ${{ inputs.tag }}
           draft: ${{ inputs.draft }}
-          generate_release_notes: true
           files: |
-            release/Louvre
+            release/Louvre-ubuntu-x64
+            release/Louvre-ubuntu-arm64
             release/Louvre.exe
