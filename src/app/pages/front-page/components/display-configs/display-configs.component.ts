@@ -1,6 +1,5 @@
 import { Component, ChangeDetectionStrategy } from '@angular/core';
 import { DisplayService } from '../../../../services/display.service';
-import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatExpansionModule } from '@angular/material/expansion';
 import { MatRadioModule } from '@angular/material/radio';
 import { MatSliderModule } from '@angular/material/slider';
@@ -9,13 +8,7 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 @Component({
   selector: 'app-display-configs',
   standalone: true,
-  imports: [
-    MatButtonToggleModule,
-    MatExpansionModule,
-    MatRadioModule,
-    MatSliderModule,
-    MatSlideToggleModule,
-  ],
+  imports: [MatExpansionModule, MatRadioModule, MatSliderModule, MatSlideToggleModule],
   templateUrl: './display-configs.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
@@ -69,10 +62,7 @@ export class DisplayConfigsComponent {
   constructor(protected displayService: DisplayService) {}
 
   updateImageHeight(height: number | string) {
-    this.displayService.imageConfigs.update((config) => {
-      config.height = height.toString();
-      return { ...config };
-    });
+    this.displayService.imageConfigs.update((config) => ({ ...config, height: String(height) }));
   }
 
   formatLabel(value: number): string {
@@ -81,6 +71,7 @@ export class DisplayConfigsComponent {
 
   changePageSize(size: number) {
     this.displayService.pageSize.set(size);
+    this.displayService.pageIndex.set(0); // the old page number means nothing at the new size
   }
 
   updatePreviewSize(size: number) {

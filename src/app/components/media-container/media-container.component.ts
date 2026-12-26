@@ -1,32 +1,28 @@
-import { Component, computed, input, ChangeDetectionStrategy } from '@angular/core';
+import { Component, computed, input, signal, ChangeDetectionStrategy } from '@angular/core';
 
 import { DisplayService } from '../../services/display.service';
 import { ImageViewService } from '../../services/image-view.service';
-import { MatIconModule } from '@angular/material/icon';
-import { FileWithType } from '../../models/file.model';
+import { FileWithType, isVideo } from '../../models/file.model';
 import { ObjectUrlPipe } from '../../pipes/object-url.pipe';
 import { AutoplayInViewDirective } from '../../directives/autoplay-in-view.directive';
-
-const SUPPORTED_VIDEO_TYPES = {
-  webm: true,
-  mp4: true,
-  mkv: true,
-  ogg: true,
-  mov: true,
-};
 
 @Component({
   selector: 'app-media-container',
   standalone: true,
-  imports: [MatIconModule, ObjectUrlPipe, AutoplayInViewDirective],
+  imports: [ObjectUrlPipe, AutoplayInViewDirective],
   templateUrl: './media-container.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './media-container.component.scss',
 })
 export class MediaContainerComponent {
   height = computed(() => this.displayService.imageConfigs().height);
+  /** Non-zero width reserved before an image decodes so thousands don't pack into one viewport row. */
+  placeholderWidth = computed(() => Math.max(40, Math.round((+this.height() || 200) * 0.75)));
   isMuted = computed(() => this.displayService.muted());
   file = input.required<FileWithType>();
+
+  private loadedPath = signal<string | null>(null);
+  protected isLoaded = computed(() => this.loadedPath() === this.file().path);
 
   constructor(
     private displayService: DisplayService,
@@ -34,10 +30,10 @@ export class MediaContainerComponent {
   ) {}
 
   isImg() {
-    const parts = this.file().name.split('.');
-    if (parts.length > 1) {
-      return !(parts.at(-1)!.toLocaleLowerCase() in SUPPORTED_VIDEO_TYPES);
-    }
-    return true;
+    return !isVideo(this.file().name);
+  }
+
+  protected markLoaded() {
+    this.loadedPath.set(this.file().path);
   }
 }

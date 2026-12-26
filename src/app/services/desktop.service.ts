@@ -1,13 +1,6 @@
 import { Injectable } from '@angular/core';
 import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core';
-
-export interface ScanEntry {
-  name: string;
-  /** Path relative to the scanned root, forward slashes. */
-  path: string;
-  /** Absolute path on disk. */
-  absPath: string;
-}
+import { FileWithType } from '../models/file.model';
 
 /** Bridge to Louvre's Rust (Tauri) backend. */
 @Injectable({
@@ -25,8 +18,8 @@ export class DesktopService {
   }
 
   /** Recursively lists every file in a folder. */
-  scanDir(root: string): Promise<ScanEntry[]> {
-    return invoke<ScanEntry[]>('scan_dir', { root });
+  scanDir(root: string): Promise<FileWithType[]> {
+    return invoke<FileWithType[]>('scan_dir', { root });
   }
 
   /** Approves a parent of an opened folder (clicked in the path bar). Returns its canonical path. */
@@ -72,12 +65,5 @@ export class DesktopService {
   /** URL the webview can load directly from disk (streams, supports video seeking). */
   mediaUrl(absPath: string): string {
     return convertFileSrc(absPath);
-  }
-
-  /** Joins a root's absolute path with a relative forward-slash path. */
-  join(root: string, relative: string): string {
-    if (!relative || relative === '/') return root;
-    const sep = root.includes('\\') ? '\\' : '/';
-    return root.replace(/[\\/]+$/, '') + sep + relative.split('/').join(sep);
   }
 }

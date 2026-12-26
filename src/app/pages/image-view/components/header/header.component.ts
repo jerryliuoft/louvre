@@ -39,16 +39,23 @@ export class HeaderComponent {
   dialogRef = inject(MatDialogRef<ModalComponent>);
   filesService = inject(FilesService);
 
-  /** Moves the file and closes the viewer, like delete does. */
+  /** The viewer this header sits in; after a move/delete it shows the next item. */
+  private get modal(): ModalComponent {
+    return this.dialogRef.componentInstance;
+  }
+
   moveTo(dest: RecentDirectory) {
-    this.filesService.moveFileTo(this.file(), dest);
-    this.dialogRef.close();
+    const file = this.file();
+    const neighbour = this.modal.neighbourOf(file);
+    if (this.filesService.moveFileTo(file, dest)) this.modal.showNeighbour(neighbour);
   }
 
   async pickDestination() {
     const file = this.file();
-    this.dialogRef.close();
-    await this.filesService.pickFileMoveDestination(file);
+    const neighbour = this.modal.neighbourOf(file);
+    if (await this.filesService.pickFileMoveDestination(file)) {
+      this.modal.showNeighbour(neighbour);
+    }
   }
 
   goToFolder() {
@@ -57,9 +64,8 @@ export class HeaderComponent {
   }
 
   async deleteFile() {
-    const confirmed = window.confirm(`Move "${this.file().name}" to the Recycle Bin?`);
-    if (!confirmed) return;
-    await this.filesService.deleteFile(this.file());
-    this.dialogRef.close();
+    const file = this.file();
+    const neighbour = this.modal.neighbourOf(file);
+    if (await this.filesService.deleteFile(file)) this.modal.showNeighbour(neighbour);
   }
 }

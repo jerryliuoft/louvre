@@ -3,6 +3,7 @@ import {
   ElementRef,
   inject,
   input,
+  output,
   signal,
   ViewChild,
   effect,
@@ -10,9 +11,7 @@ import {
 } from '@angular/core';
 import { NgStyle } from '@angular/common';
 import { HeaderComponent } from './components/header/header.component';
-import { MatDialogRef } from '@angular/material/dialog';
-import { ModalComponent } from './modal/modal.component';
-import { FileWithType } from '../../models/file.model';
+import { FileWithType, isVideo } from '../../models/file.model';
 import { ObjectUrlPipe } from '../../pipes/object-url.pipe';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
@@ -28,10 +27,13 @@ import { DisplayService } from '../../services/display.service';
 })
 export class ImageViewComponent {
   file = input.required<FileWithType>();
-  dialogRef = inject(MatDialogRef<ModalComponent>);
+  /** Seconds into the video to start from (0 = the beginning). */
+  startAt = input(0);
+  /** Emitted once the video has jumped to `startAt`. */
+  resumed = output<void>();
   protected displayService = inject(DisplayService);
 
-  @ViewChild('mainImage') mainIamge!: ElementRef;
+  @ViewChild('media') private media?: ElementRef<HTMLImageElement | HTMLVideoElement>;
 
   scale = 1;
   panning = false;
@@ -56,12 +58,7 @@ export class ImageViewComponent {
   }
 
   isImg() {
-    const parts = this.file().name.split('.');
-    const SUPPORTED_VIDEO_TYPES: any = { webm: true, mp4: true, mkv: true, ogg: true, mov: true };
-    if (parts.length > 1) {
-      return !(parts.at(-1)!.toLocaleLowerCase() in SUPPORTED_VIDEO_TYPES);
-    }
-    return true;
+    return !isVideo(this.file().name);
   }
 
   transform() {
@@ -94,14 +91,14 @@ export class ImageViewComponent {
 
   onWheel(e: WheelEvent) {
     e.preventDefault();
-    let delta = -e.deltaY;
+    const delta = -e.deltaY;
 
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const cursorX = e.clientX - rect.left;
     const cursorY = e.clientY - rect.top;
 
-    let xs = (cursorX - this.pointX) / this.scale;
-    let ys = (cursorY - this.pointY) / this.scale;
+    const xs = (cursorX - this.pointX) / this.scale;
+    const ys = (cursorY - this.pointY) / this.scale;
     if (delta > 0) {
       this.scale *= 1.2;
     } else {
@@ -112,12 +109,6 @@ export class ImageViewComponent {
     this.transform();
   }
 
-  onKeyDown(e: KeyboardEvent) {
-    if (e.key === 'Escape') {
-      this.dialogRef.close();
-    }
-  }
-
   /**
    * Arrow-key seeking for videos. Skips 5s forward/back and returns true; returns false once the
    * playhead is already at the end (forward) or start (back), so the viewer moves to the next or
@@ -125,7 +116,7 @@ export class ImageViewComponent {
    * otherwise wrap around before the next key press.
    */
   seekByKey(direction: 1 | -1): boolean {
-    const video = this.mainIamge?.nativeElement;
+    const video = this.media?.nativeElement;
     if (!(video instanceof HTMLVideoElement) || !Number.isFinite(video.duration)) return false;
 
     const EDGE = 0.25; // seconds that count as "at the start/end"
@@ -143,10 +134,17 @@ export class ImageViewComponent {
     return true;
   }
 
+  /** Once the video knows its length, jump to where it was playing in the grid. */
+  onVideoReady(video: HTMLVideoElement) {
+    const startAt = this.startAt();
+    if (startAt <= 0) return;
+    if (startAt < video.duration) video.currentTime = startAt;
+    this.resumed.emit();
+  }
+
   skip(seconds: number, event: MouseEvent) {
     event.stopPropagation();
-    if (this.mainIamge && this.mainIamge.nativeElement instanceof HTMLVideoElement) {
-      this.mainIamge.nativeElement.currentTime += seconds;
-    }
+    const video = this.media?.nativeElement;
+    if (video instanceof HTMLVideoElement) video.currentTime += seconds;
   }
 }

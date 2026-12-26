@@ -1,17 +1,13 @@
 <mat-toolbar class="flex-container space-between">
   <div class="flex-container align-items-center gap-md">
-    <button
-      mat-icon-button
-      (click)="dialogRef.close()"
-      aria-label="Icon button to go back to front page"
-    >
+    <button mat-icon-button (click)="dialogRef.close()" aria-label="Close the viewer">
       <mat-icon>arrow_back</mat-icon>
     </button>
     <button
       mat-icon-button
       (click)="goToFolder()"
-      aria-label="Icon button to set the directory to load images"
-      mat-tooltip="Go to containing folder"
+      aria-label="Go to containing folder"
+      matTooltip="Go to containing folder"
     >
       <mat-icon>folder_open</mat-icon>
     </button>
@@ -69,9 +65,8 @@
     <button
       mat-icon-button
       (click)="deleteFile()"
-      aria-label="Icon button to delete the current image"
-      mat-tooltip="Delete file"
-      color="warn"
+      aria-label="Delete file"
+      matTooltip="Move to the Recycle Bin"
       style="color: #f44336"
     >
       <mat-icon>delete</mat-icon>

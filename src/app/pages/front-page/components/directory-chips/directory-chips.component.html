@@ -16,15 +16,8 @@
   }
   @for (part of parsedPaths(); track part; let last = $last) {
     <mat-chip
-      [style.cursor]="filesService.subPathFilter() === part ? 'default' : 'pointer'"
-      [style.font-weight]="
-        filesService.subPathFilter() === part ||
-        (part === '/' &&
-          (filesService.subPathFilter() === '' ||
-            filesService.subPathFilter() === filesService.currentPath()))
-          ? 'bold'
-          : 'normal'
-      "
+      [style.cursor]="isCurrent(part) ? 'default' : 'pointer'"
+      [style.font-weight]="isCurrent(part) ? 'bold' : 'normal'"
       (click)="goToDirectory(part)"
     >
       {{ getChipTitle(part) }}

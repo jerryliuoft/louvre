@@ -2,6 +2,96 @@
   padding: 12px;
 }
 
+.folder-section {
+  margin-bottom: 12px;
+}
+
+.folder-header {
+  margin-bottom: 4px;
+}
+
+.folder-count {
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.45);
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.inline-pager {
+  gap: 2px;
+  padding: 2px 6px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+
+  .pager-btn {
+    transform: scale(0.85);
+  }
+}
+
+.inline-range {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.78);
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
+.collapse-folder-btn {
+  font-size: 12px;
+  color: #76abae;
+}
+
+.folder-more-tile,
+.others-more-btn {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.85);
+  font-family: inherit;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease;
+
+  &:hover {
+    background: rgba(118, 171, 174, 0.18);
+    border-color: rgba(118, 171, 174, 0.55);
+    color: #fff;
+  }
+}
+
+.folder-more-tile {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 104px;
+  padding: 0 18px;
+  border-radius: 8px;
+
+  .more-count {
+    font-size: 17px;
+    font-weight: 500;
+  }
+
+  .more-label {
+    font-size: 12px;
+    opacity: 0.7;
+  }
+}
+
+.others-more-btn {
+  padding: 10px 16px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.scroll-sentinel {
+  flex: 0 0 100%;
+  height: 1px;
+}
+
 .open-folder-btn,
 .delete-folder-btn {
   opacity: 0.4;
@@ -24,10 +114,9 @@
 }
 
 .others-section {
-  margin-top: 16px;
-  margin-bottom: 24px;
+  margin: 16px 0 24px;
   padding: 16px;
-  background-color: rgba(255, 255, 255, 0.03);
+  background: rgba(255, 255, 255, 0.03);
   border-radius: 16px;
   border: 1px solid rgba(255, 255, 255, 0.05);
 
@@ -49,6 +138,6 @@
 
 .move-menu-title {
   opacity: 1;
-  color: white;
+  color: #fff;
   cursor: default;
 }

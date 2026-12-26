@@ -1,30 +1,35 @@
-<div class="media-container">
+<div
+  class="media-container"
+  [style.height.px]="height()"
+  [style.contain-intrinsic-size]="'auto ' + placeholderWidth() + 'px ' + height() + 'px'"
+>
   @if (isImg()) {
     <img
       (click)="imageViewService.openDialog(file())"
       class="radius-sm pointer"
+      [class.img-loading]="!isLoaded()"
+      [style.min-width.px]="isLoaded() ? null : placeholderWidth()"
       [src]="file() | objectUrl"
-      width="auto"
+      [alt]="file().name"
       [height]="height()"
       loading="lazy"
+      decoding="async"
+      (load)="markLoaded()"
+      (error)="markLoaded()"
     />
   } @else {
     <video
-      appAutoplayInView
-      (click)="imageViewService.openDialog(file())"
-      class="pointer"
+      [appAutoplayInView]="(file() | objectUrl) ?? ''"
+      (click)="imageViewService.openDialog(file(), $any($event.currentTarget).currentTime)"
+      class="radius-sm pointer"
       [width]="height()"
       [height]="height()"
       [muted]="isMuted()"
+      preload="metadata"
       loop
       playsinline
       controls
       controlsList="nofullscreen"
-    >
-      <source [src]="file() | objectUrl" type="video/mp4" />
-      <source [src]="file() | objectUrl" type="video/webm" />
-      <source [src]="file() | objectUrl" type="video/ogg" />
-      Your browser does not support the video tag.
-    </video>
+    ></video>
   }
 </div>

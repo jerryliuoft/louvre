@@ -1,5 +1,4 @@
 import { Component, input, inject, ChangeDetectionStrategy } from '@angular/core';
-import { CommonModule } from '@angular/common';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { FileWithType } from '../../models/file.model';
@@ -8,10 +7,10 @@ import { FilesService } from '../../services/files.service';
 @Component({
   selector: 'app-generic-file-item',
   standalone: true,
-  imports: [CommonModule, MatIconModule, MatTooltipModule],
+  imports: [MatIconModule, MatTooltipModule],
   template: `
     <div
-      class="file-item flex-container flex-column align-items-center gap-xs"
+      class="file-item flex-column-container align-items-center"
       [matTooltip]="'Open ' + file().name"
       (click)="open()"
     >

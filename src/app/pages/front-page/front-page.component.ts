@@ -8,6 +8,9 @@ import { HeaderComponent } from './components/header/header.component';
 import { FilesService } from '../../services/files.service';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
+/** Pixels scrolled per ↑/↓ key press. */
+const SCROLL_STEP = 300;
+
 @Component({
   selector: 'app-front-page',
   standalone: true,
@@ -29,6 +32,7 @@ export class FrontPageComponent {
     protected filesService: FilesService,
   ) {}
 
+  /** ↑/↓ scroll the grid; ←/→ change page. */
   @HostListener('window:keydown', ['$event'])
   handleKeyDown(event: KeyboardEvent) {
     // Don't handle keys when an input/textarea is focused or a dialog is open
@@ -36,48 +40,23 @@ export class FrontPageComponent {
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
     if (document.querySelector('.cdk-overlay-container .mat-mdc-dialog-surface')) return;
 
-    const container =
-      document.querySelector('mat-sidenav-content') ||
-      document.querySelector('.mat-drawer-content');
+    const step = { ArrowUp: -SCROLL_STEP, ArrowDown: SCROLL_STEP }[event.key];
+    const pageChange = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (step === undefined && pageChange === undefined) return;
+    event.preventDefault();
 
-    if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      if (container) {
-        container.scrollBy({ top: -300, behavior: 'smooth' });
-      } else {
-        window.scrollBy({ top: -300, behavior: 'smooth' });
-      }
-    } else if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      if (container) {
-        container.scrollBy({ top: 300, behavior: 'smooth' });
-      } else {
-        window.scrollBy({ top: 300, behavior: 'smooth' });
-      }
-    } else if (event.key === 'ArrowLeft') {
-      event.preventDefault();
-      const newIndex = this.displayService.pageIndex() - 1;
-      if (newIndex >= 0) {
-        this.displayService.pageIndex.set(newIndex);
-        if (container) {
-          container.scrollTo({ top: 0, behavior: 'instant' });
-        } else {
-          window.scrollTo({ top: 0, behavior: 'instant' });
-        }
-      }
-    } else if (event.key === 'ArrowRight') {
-      event.preventDefault();
-      const totalItems = this.filesService.pageableCount();
-      const maxPage = Math.ceil(totalItems / this.displayService.pageSize()) - 1;
-      const newIndex = this.displayService.pageIndex() + 1;
-      if (newIndex <= maxPage) {
-        this.displayService.pageIndex.set(newIndex);
-        if (container) {
-          container.scrollTo({ top: 0, behavior: 'instant' });
-        } else {
-          window.scrollTo({ top: 0, behavior: 'instant' });
-        }
-      }
+    const scroller = document.querySelector('mat-sidenav-content') ?? window;
+    if (step !== undefined) {
+      scroller.scrollBy({ top: step, behavior: 'smooth' });
+      return;
     }
+
+    const pageSize = this.displayService.pageSize();
+    if (!pageSize) return; // "no limit" is a single page
+    const lastPage = Math.ceil(this.filesService.pageableCount() / pageSize) - 1;
+    const newIndex = this.displayService.pageIndex() + pageChange!;
+    if (newIndex < 0 || newIndex > lastPage) return;
+    this.displayService.pageIndex.set(newIndex);
+    scroller.scrollTo({ top: 0, behavior: 'instant' });
   }
 }

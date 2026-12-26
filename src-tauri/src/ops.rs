@@ -56,7 +56,9 @@ pub fn path_exists(dir: String, name: String, roots: State<'_, Roots>) -> Result
 }
 
 /// Move a file or folder into `dest_dir`, optionally under a new name.
-/// Same-drive moves are an instant rename. Cross-drive moves copy with progress, then delete the source.
+/// Same-drive moves are an instant rename. Cross-drive moves go file by file (copy, then delete the
+/// original), so a file never ends up in both places. Files that are in use stay in the source and
+/// are reported in the error.
 /// If a folder of the same name exists, contents are merged; clashing files are kept as "name (1).ext".
 #[tauri::command]
 pub async fn move_path(
@@ -93,16 +95,15 @@ pub async fn move_path(
 
     tauri::async_runtime::spawn_blocking(move || {
         let total = count_files(&src);
-        let mut progress = Mover {
-            done: 0,
-            total,
-            channel: Some(on_progress),
-        };
+        let mut progress = Mover::new(total, Some(on_progress));
         progress.send();
         move_entry(&src, &dest, &mut progress).map_err(|e| e.to_string())?;
         progress.done = progress.total;
         progress.send();
-        Ok(to_string(&dest))
+        match progress.left_behind_message() {
+            Some(message) => Err(message),
+            None => Ok(to_string(&dest)),
+        }
     })
     .await
     .map_err(|e| e.to_string())?
@@ -137,9 +138,42 @@ struct Mover {
     done: u64,
     total: u64,
     channel: Option<Channel<Progress>>,
+    /// Items that could not be moved and stayed in the source (usually open in another program).
+    left_behind: Vec<PathBuf>,
 }
 
 impl Mover {
+    fn new(total: u64, channel: Option<Channel<Progress>>) -> Self {
+        Mover {
+            done: 0,
+            total,
+            channel,
+            left_behind: Vec::new(),
+        }
+    }
+    /// What to tell the user when some items stayed in the source, or None if everything moved.
+    fn left_behind_message(&self) -> Option<String> {
+        let count = self.left_behind.len();
+        if count == 0 {
+            return None;
+        }
+        let names: Vec<String> = self
+            .left_behind
+            .iter()
+            .take(3)
+            .map(|p| {
+                p.file_name()
+                    .unwrap_or(p.as_os_str())
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        let more = if count > names.len() { ", ..." } else { "" };
+        Some(format!(
+            "{count} item(s) are in use or protected and were left where they were (not copied): {}{more}. Everything else was moved.",
+            names.join(", ")
+        ))
+    }
     fn send(&self) {
         if let Some(c) = &self.channel {
             let _ = c.send(Progress {
@@ -187,57 +221,116 @@ fn free_name(dest: &Path) -> PathBuf {
         .unwrap()
 }
 
+/// Windows refuses to move or delete a file that a program has open (sharing violation), and
+/// reports "access denied" for a folder with an open file inside it or for a read-only file.
+fn is_in_use(e: &io::Error) -> bool {
+    cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32))
+}
+
+/// Runs `op`, retrying briefly while the target is in use: Louvre's own video player can keep
+/// a file open for a moment after it stops showing it.
+fn retry_in_use<T>(mut op: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let mut tries = 0;
+    loop {
+        match op() {
+            Err(e) if is_in_use(&e) && tries < 3 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            result => return result,
+        }
+    }
+}
+
+/// Deletes a source file after it was copied, clearing a read-only flag if that is in the way.
+fn remove_source_file(src: &Path) -> io::Result<()> {
+    let Err(e) = retry_in_use(|| fs::remove_file(src)) else {
+        return Ok(());
+    };
+    let mut permissions = fs::metadata(src)?.permissions();
+    if !permissions.readonly() {
+        return Err(e);
+    }
+    #[allow(clippy::permissions_set_readonly_false)]
+    permissions.set_readonly(false);
+    fs::set_permissions(src, permissions)?;
+    fs::remove_file(src)
+}
+
+/// Moves `src` to `dest`. A file is never left in both places: whatever can't be moved (in use,
+/// protected) stays in the source only and is recorded in `progress.left_behind`.
 fn move_entry(src: &Path, dest: &Path, progress: &mut Mover) -> io::Result<()> {
     if dest.exists() {
         if src.is_dir() && dest.is_dir() {
             // Merge folders entry by entry, then remove the emptied source.
-            for entry in fs::read_dir(src)? {
-                let entry = entry?;
-                move_entry(&entry.path(), &dest.join(entry.file_name()), progress)?;
-            }
-            return fs::remove_dir(src);
+            return move_children(src, dest, progress);
         }
         // Name clash: keep both.
         return move_entry(src, &free_name(dest), progress);
     }
 
-    match fs::rename(src, dest) {
+    match retry_in_use(|| fs::rename(src, dest)) {
         Ok(()) => {
             progress.advance(count_files(dest));
             Ok(())
         }
-        Err(e) if is_cross_device(&e) => {
-            if let Err(e) = copy_entry(src, dest, progress) {
-                // Leave the source untouched; clean up the partial copy.
-                let _ = if dest.is_dir() {
-                    fs::remove_dir_all(dest)
-                } else {
-                    fs::remove_file(dest)
-                };
-                return Err(e);
-            }
-            if src.is_dir() {
-                fs::remove_dir_all(src)
-            } else {
-                fs::remove_file(src)
-            }
+        // A folder that can't be renamed in one go (another drive, or a file inside is open)
+        // is moved one entry at a time instead.
+        Err(e) if src.is_dir() && (is_cross_device(&e) || is_in_use(&e)) => {
+            fs::create_dir_all(dest)?;
+            move_children(src, dest, progress)
+        }
+        Err(e) if is_cross_device(&e) => copy_then_remove(src, dest, progress),
+        Err(e) if is_in_use(&e) => {
+            progress.left_behind.push(src.to_path_buf());
+            Ok(())
         }
         Err(e) => Err(e),
     }
 }
 
-fn copy_entry(src: &Path, dest: &Path, progress: &mut Mover) -> io::Result<()> {
-    if src.is_dir() {
-        fs::create_dir_all(dest)?;
-        for entry in fs::read_dir(src)? {
-            let entry = entry?;
-            copy_entry(&entry.path(), &dest.join(entry.file_name()), progress)?;
+/// Moves everything inside `src` into the existing folder `dest`, then removes `src` if it
+/// ended up empty.
+fn move_children(src: &Path, dest: &Path, progress: &mut Mover) -> io::Result<()> {
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        move_entry(&entry.path(), &dest.join(entry.file_name()), progress)?;
+    }
+    if let Err(e) = retry_in_use(|| fs::remove_dir(src)) {
+        // A folder that still holds a left-behind file has to stay; that's already recorded.
+        let holds_leftovers = progress.left_behind.iter().any(|p| p.starts_with(src));
+        if !holds_leftovers {
+            if !is_in_use(&e) {
+                return Err(e);
+            }
+            progress.left_behind.push(src.to_path_buf());
         }
-    } else {
-        fs::copy(src, dest)?;
-        progress.advance(1);
     }
     Ok(())
+}
+
+/// Cross-drive move of one file: copy it, then delete the original. If the original can't be
+/// deleted, the copy is removed again so the file exists exactly once.
+fn copy_then_remove(src: &Path, dest: &Path, progress: &mut Mover) -> io::Result<()> {
+    if let Err(e) = fs::copy(src, dest) {
+        let _ = fs::remove_file(dest); // a partial copy
+        return Err(e);
+    }
+    match remove_source_file(src) {
+        Ok(()) => {
+            progress.advance(1);
+            Ok(())
+        }
+        Err(e) => {
+            fs::remove_file(dest)?;
+            if is_in_use(&e) {
+                progress.left_behind.push(src.to_path_buf());
+                Ok(())
+            } else {
+                Err(e)
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -254,16 +347,19 @@ mod tests {
 
     #[test]
     fn approved_subfolders_can_still_be_moved() {
+        let base = PathBuf::from("root");
+        let photos = base.join("Photos");
+        let trips = photos.join("Trips");
         let roots = Roots(std::sync::Mutex::new(vec![
-            PathBuf::from(r"D:\Photos"),
+            photos.clone(),
             // Picked earlier as a move destination, now just a subfolder of the open root
-            PathBuf::from(r"D:\Photos\Trips"),
+            trips.clone(),
         ]));
-        assert!(ensure_inside_root(&roots, Path::new(r"D:\Photos\Trips")).is_ok());
-        assert!(ensure_inside_root(&roots, Path::new(r"D:\Photos\Trips4")).is_ok());
+        assert!(ensure_inside_root(&roots, &trips).is_ok());
+        assert!(ensure_inside_root(&roots, &trips.join("2024")).is_ok());
         // The open root itself, and anything outside every root, stay off limits
-        assert!(ensure_inside_root(&roots, Path::new(r"D:\Photos")).is_err());
-        assert!(ensure_inside_root(&roots, Path::new(r"D:\Other")).is_err());
+        assert!(ensure_inside_root(&roots, &photos).is_err());
+        assert!(ensure_inside_root(&roots, &base.join("Other")).is_err());
     }
 
     #[test]
@@ -288,11 +384,7 @@ mod tests {
         fs::write(src.join("sub/b.jpg"), b"b").unwrap();
         fs::write(dest_parent.join("album/a.jpg"), b"old").unwrap();
 
-        let mut m = Mover {
-            done: 0,
-            total: count_files(&src),
-            channel: None,
-        };
+        let mut m = Mover::new(count_files(&src), None);
         assert_eq!(m.total, 2);
         move_entry(&src, &dest_parent.join("album"), &mut m).unwrap();
 
@@ -313,13 +405,115 @@ mod tests {
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(base.join("x")).unwrap();
         fs::write(base.join("x/f.png"), b"1").unwrap();
-        let mut m = Mover {
-            done: 0,
-            total: 1,
-            channel: None,
-        };
+        let mut m = Mover::new(1, None);
         move_entry(&base.join("x"), &base.join("y"), &mut m).unwrap();
         assert!(base.join("y/f.png").exists() && !base.join("x").exists());
+        assert!(m.left_behind_message().is_none());
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// Opens a file the way a video player does: others may read it, but not delete or move it.
+    #[cfg(windows)]
+    fn hold_open(path: &Path) -> fs::File {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(path)
+            .unwrap()
+    }
+
+    /// Every file name under `dir`, relative to it, with forward slashes.
+    #[cfg(windows)]
+    fn files_under(dir: &Path) -> Vec<String> {
+        let mut found = Vec::new();
+        let mut pending = vec![dir.to_path_buf()];
+        while let Some(d) = pending.pop() {
+            for entry in fs::read_dir(d).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    pending.push(path);
+                } else {
+                    let rel = path.strip_prefix(dir).unwrap().to_string_lossy();
+                    found.push(rel.replace('\\', "/"));
+                }
+            }
+        }
+        found.sort();
+        found
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn folder_with_a_file_in_use_moves_the_rest_and_duplicates_nothing() {
+        let base = std::env::temp_dir().join(format!("louvre_inuse_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let src = base.join("src/album");
+        let dest = base.join("dest/album");
+        fs::create_dir_all(src.join("sub/deeper")).unwrap();
+        fs::create_dir_all(base.join("dest")).unwrap();
+        for f in ["a.jpg", "sub/playing.mp4", "sub/c.jpg", "sub/deeper/d.jpg"] {
+            fs::write(src.join(f), f).unwrap();
+        }
+
+        let mut m = Mover::new(count_files(&src), None);
+        let playing = hold_open(&src.join("sub/playing.mp4"));
+        move_entry(&src, &dest, &mut m).unwrap();
+        drop(playing);
+
+        // Everything that could move did; the open file stayed, and only in the source
+        assert_eq!(
+            files_under(&dest),
+            ["a.jpg", "sub/c.jpg", "sub/deeper/d.jpg"]
+        );
+        assert_eq!(files_under(&src), ["sub/playing.mp4"]);
+        assert_eq!(m.left_behind, [src.join("sub/playing.mp4")]);
+        assert!(m.left_behind_message().unwrap().contains("playing.mp4"));
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn cross_drive_copy_is_undone_when_the_original_cannot_be_deleted() {
+        let base = std::env::temp_dir().join(format!("louvre_copy_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let (src, dest) = (base.join("playing.mp4"), base.join("copy.mp4"));
+        fs::write(&src, b"video").unwrap();
+
+        let mut m = Mover::new(1, None);
+        let playing = hold_open(&src);
+        copy_then_remove(&src, &dest, &mut m).unwrap();
+        drop(playing);
+
+        assert!(src.exists(), "the original must stay");
+        assert!(!dest.exists(), "the copy must be removed again");
+        assert_eq!(m.left_behind, [src.as_path()]);
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn cross_drive_copy_moves_read_only_files() {
+        let base = std::env::temp_dir().join(format!("louvre_ro_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let (src, dest) = (base.join("locked.jpg"), base.join("moved.jpg"));
+        fs::write(&src, b"photo").unwrap();
+        let mut permissions = fs::metadata(&src).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&src, permissions).unwrap();
+
+        let mut m = Mover::new(1, None);
+        copy_then_remove(&src, &dest, &mut m).unwrap();
+
+        assert!(!src.exists() && dest.exists());
+        assert!(m.left_behind.is_empty());
+        // The copy inherits the read-only flag; clear it so the cleanup can delete it
+        let mut permissions = fs::metadata(&dest).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        permissions.set_readonly(false);
+        fs::set_permissions(&dest, permissions).unwrap();
         fs::remove_dir_all(&base).unwrap();
     }
 }

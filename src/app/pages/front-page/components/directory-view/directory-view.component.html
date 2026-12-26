@@ -1,57 +1,162 @@
 <div class="padding-container">
-  @for (entry of currentPage(); track entry) {
-    <div class="flex-container align-items-center space-between">
-      <app-directory-chips [path]="entry[0]"></app-directory-chips>
-      <div class="flex-container align-items-center">
-        <button
-          mat-icon-button
-          class="open-folder-btn"
-          matTooltip="Open folder in Explorer"
-          (click)="filesService.openFolder(filesService.folderAbsPath(entry[0]))"
-        >
-          <mat-icon>folder_open</mat-icon>
-        </button>
-        @if (!filesService.isRootFolder(entry[0])) {
-          <button
-            mat-icon-button
-            matTooltip="Move folder"
-            [matMenuTriggerFor]="moveMenu"
-            [matMenuTriggerData]="{ folder: entry[0] }"
-            [disabled]="filesService.isMoving()"
-          >
-            <mat-icon>drive_file_move</mat-icon>
-          </button>
-          <button
-            mat-icon-button
-            class="delete-folder-btn"
-            matTooltip="Delete this folder"
-            (click)="deleteFolder(entry[0])"
-          >
-            <mat-icon>delete_outline</mat-icon>
-          </button>
-        }
-      </div>
-    </div>
-    <div class="flex-container gap-md flex-wrap">
-      @for (file of getMediaPreview(entry[1]); track file.path) {
-        <app-media-container [file]="file"></app-media-container>
-      }
-    </div>
-    @if (getOthers(entry[1]).length > 0) {
-      <div class="others-section">
-        <div class="section-header flex-container align-items-center gap-sm">
-          <mat-icon>insert_drive_file</mat-icon>
-          <span>Other Files ({{ getOthers(entry[1]).length }})</span>
+  @for (row of folderRows(); track row.path) {
+    <section #folderSection class="folder-section">
+      <div class="flex-container align-items-center space-between flex-wrap folder-header">
+        <div class="flex-container align-items-center gap-sm flex-wrap">
+          <app-directory-chips [path]="row.path"></app-directory-chips>
+          @if (row.mediaTotal > 0 && !row.mediaSlice.expanded) {
+            <span class="folder-count">{{ row.mediaTotal | number }}</span>
+          }
         </div>
-        <div class="flex-container gap-md flex-wrap">
-          @for (file of getOthers(entry[1]); track file.path) {
-            <app-generic-file-item [file]="file"></app-generic-file-item>
+        <div class="flex-container align-items-center gap-sm">
+          @if (row.mediaSlice.expanded) {
+            <div class="inline-pager flex-container align-items-center">
+              @if (row.mediaSlice.totalPages > 1) {
+                <button
+                  mat-icon-button
+                  class="pager-btn"
+                  aria-label="Previous folder page"
+                  [disabled]="!row.mediaSlice.hasPrevPage"
+                  (click)="stepFolderPage(row.path, row.mediaSlice.page, -1, folderSection)"
+                >
+                  <mat-icon>chevron_left</mat-icon>
+                </button>
+                <span class="inline-range">
+                  {{ row.mediaSlice.rangeStart | number }}–{{ row.mediaSlice.rangeEnd | number }} of
+                  {{ row.mediaTotal | number }}
+                </span>
+                <button
+                  mat-icon-button
+                  class="pager-btn"
+                  aria-label="Next folder page"
+                  [disabled]="!row.mediaSlice.hasNextPage"
+                  (click)="stepFolderPage(row.path, row.mediaSlice.page, 1, folderSection)"
+                >
+                  <mat-icon>chevron_right</mat-icon>
+                </button>
+              } @else {
+                <span class="inline-range">{{ row.mediaTotal | number }} items</span>
+              }
+              <button
+                mat-button
+                class="collapse-folder-btn"
+                (click)="collapseFolder(row.path, folderSection)"
+              >
+                Show less
+              </button>
+            </div>
+          }
+          <button
+            mat-icon-button
+            class="open-folder-btn"
+            matTooltip="Open folder in Explorer"
+            (click)="filesService.openFolder(filesService.folderAbsPath(row.path))"
+          >
+            <mat-icon>folder_open</mat-icon>
+          </button>
+          @if (!filesService.isRootFolder(row.path)) {
+            <button
+              mat-icon-button
+              matTooltip="Move folder"
+              [matMenuTriggerFor]="moveMenu"
+              [matMenuTriggerData]="{ folder: row.path }"
+              [disabled]="filesService.isMoving()"
+            >
+              <mat-icon>drive_file_move</mat-icon>
+            </button>
+            <button
+              mat-icon-button
+              class="delete-folder-btn"
+              matTooltip="Delete this folder"
+              (click)="filesService.deleteFolder(row.path)"
+            >
+              <mat-icon>delete_outline</mat-icon>
+            </button>
           }
         </div>
       </div>
-    }
+
+      <div class="flex-container gap-md flex-wrap">
+        @for (file of row.mediaSlice.shown; track file.path) {
+          <app-media-container [file]="file"></app-media-container>
+        }
+        @if (row.mediaSlice.hiddenCount > 0) {
+          <button
+            type="button"
+            class="folder-more-tile pointer"
+            [style.height.px]="imageHeight()"
+            (click)="expandFolder(row.path)"
+          >
+            <span class="more-count">+{{ row.mediaSlice.hiddenCount | number }}</span>
+            <span class="more-label">more</span>
+          </button>
+        }
+        @if (row.mediaSlice.expanded) {
+          @if (row.mediaSlice.hasNextPage) {
+            <button
+              type="button"
+              class="folder-more-tile pointer"
+              [style.height.px]="imageHeight()"
+              (click)="stepFolderPage(row.path, row.mediaSlice.page, 1, folderSection)"
+            >
+              <span class="more-count">Next {{ row.mediaSlice.nextPageCount | number }} →</span>
+              <span class="more-label">
+                {{ row.mediaSlice.rangeEnd + 1 | number }}–{{
+                  row.mediaSlice.rangeEnd + row.mediaSlice.nextPageCount | number
+                }}
+                of {{ row.mediaTotal | number }}
+              </span>
+            </button>
+          } @else {
+            <button
+              type="button"
+              class="folder-more-tile pointer"
+              [style.height.px]="imageHeight()"
+              (click)="collapseFolder(row.path, folderSection)"
+            >
+              <mat-icon>unfold_less</mat-icon>
+              <span class="more-label">Show less</span>
+            </button>
+          }
+        }
+        @if (row.mediaSlice.hasMoreToStream) {
+          <div
+            class="scroll-sentinel"
+            appLoadMore
+            (loadMore)="streamMoreMedia(row.path, row.mediaTotal)"
+          ></div>
+        }
+      </div>
+
+      @if (row.othersTotal > 0) {
+        <div class="others-section">
+          <div class="section-header flex-container align-items-center gap-sm">
+            <mat-icon>insert_drive_file</mat-icon>
+            <span>Other Files ({{ row.othersTotal | number }})</span>
+          </div>
+          <div class="flex-container gap-md flex-wrap align-items-center">
+            @for (file of row.shownOthers; track file.path) {
+              <app-generic-file-item [file]="file"></app-generic-file-item>
+            }
+            @if (row.hiddenOthersCount > 0) {
+              <button
+                type="button"
+                class="others-more-btn pointer"
+                (click)="showMoreOthers(row.path, row.othersTotal)"
+              >
+                +{{ row.hiddenOthersCount | number }} more
+              </button>
+            }
+          </div>
+        </div>
+      }
+    </section>
   } @empty {
     <app-empty-state></app-empty-state>
+  }
+
+  @if (hasMoreFolders()) {
+    <div class="scroll-sentinel" appLoadMore (loadMore)="streamMoreFolders()"></div>
   }
 </div>
 

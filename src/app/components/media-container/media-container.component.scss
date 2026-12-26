@@ -1,4 +1,14 @@
 .media-container {
   position: relative;
   display: inline-block;
+  content-visibility: auto;
+}
+
+img,
+video {
+  display: block;
+}
+
+.img-loading {
+  background-color: rgba(255, 255, 255, 0.04);
 }

@@ -6,13 +6,12 @@
   (mousedown)="onMouseDown($event)"
   (mouseup)="onMouseUp()"
   (mousemove)="onMouseMove($event)"
-  (keydown)="onKeyDown($event)"
 >
   @if (isImg()) {
-    <img #mainImage [src]="file() | objectUrl" [ngStyle]="customStyle()" />
+    <img #media [src]="file() | objectUrl" [alt]="file().name" [ngStyle]="customStyle()" />
   } @else {
     <video
-      #mainImage
+      #media
       [src]="file() | objectUrl"
       [ngStyle]="customStyle()"
       [muted]="displayService.muted()"
@@ -20,6 +19,7 @@
       controlsList="nofullscreen"
       autoplay
       loop
+      (loadedmetadata)="onVideoReady(media)"
     ></video>
   }
 </div>

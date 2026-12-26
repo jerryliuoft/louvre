@@ -5,9 +5,7 @@
     </mat-expansion-panel-header>
     <mat-radio-group (change)="changePageSize($event.value)" [value]="displayService.pageSize()">
       @for (size of pageSizes; track size[1]) {
-        <mat-radio-button class="example-radio-button" [value]="size[1]">{{
-          size[0]
-        }}</mat-radio-button>
+        <mat-radio-button [value]="size[1]">{{ size[0] }}</mat-radio-button>
       }
     </mat-radio-group>
   </mat-expansion-panel>
@@ -42,9 +40,7 @@
       [value]="displayService.folderPreviewSize()"
     >
       @for (size of previewNum; track size) {
-        <mat-radio-button class="example-radio-button" [value]="size">{{
-          size ? size : 'all'
-        }}</mat-radio-button>
+        <mat-radio-button [value]="size">{{ size ? size : 'all' }}</mat-radio-button>
       }
     </mat-radio-group>
   </mat-expansion-panel>

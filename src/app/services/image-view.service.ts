@@ -12,14 +12,15 @@ export class ImageViewService {
   readonly dialog = inject(MatDialog);
   private displayService = inject(DisplayService);
 
-  openDialog(file: FileWithType): void {
+  /** Opens the full-screen viewer. `startTime` (seconds) is where a video should pick up from. */
+  openDialog(file: FileWithType, startTime = 0): void {
     if (this.dialog.openDialogs.length > 0) return;
 
     // Pause every grid video so only the opened one plays (and is heard)
     this.displayService.viewerOpen.set(true);
     this.dialog
       .open(ModalComponent, {
-        data: { file },
+        data: { file, startTime },
         maxWidth: '100vw',
         maxHeight: '100vh',
         height: '100%',

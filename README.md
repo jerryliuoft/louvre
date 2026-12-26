@@ -51,7 +51,9 @@ Louvre is an Angular UI running inside a [Tauri](https://tauri.app) desktop shel
 - `npm install`
 - `npm run desktop` starts the app in dev mode with hot reload
 - `npm run desktop:build` builds the portable `release/Louvre.exe` (no installer; it only needs WebView2, which ships with Windows 11)
+- `npm test` runs the frontend unit tests (Node's built-in test runner, Node 24 or newer)
 - `cd src-tauri && cargo test` runs the backend tests
+- `npm run format:check` checks formatting; `npm run format` fixes it
 
 The backend lives in `src-tauri/`. It can only touch folders you picked in the native folder dialog.
 

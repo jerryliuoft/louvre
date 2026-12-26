@@ -48,9 +48,6 @@ import { MatButtonModule } from '@angular/material/button';
   changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
-      .text-muted {
-        color: #888;
-      }
       .ellipsis {
         white-space: nowrap;
         overflow: hidden;

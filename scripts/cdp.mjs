@@ -19,7 +19,11 @@ const send = (method, params = {}) =>
 ws.onmessage = (m) => {
   const d = JSON.parse(m.data);
   if (pending.has(d.id)) return pending.get(d.id)(d.result ?? d.error);
-  if (d.method === 'Runtime.consoleAPICalled') {
+  if (d.method === 'Page.javascriptDialogOpening') {
+    // e.g. the delete confirmation: accept it, as a user clicking OK would
+    console.log('[dialog]', d.params.message);
+    send('Page.handleJavaScriptDialog', { accept: true });
+  } else if (d.method === 'Runtime.consoleAPICalled') {
     console.log(
       `[console.${d.params.type}]`,
       d.params.args.map((a) => a.value ?? a.description).join(' '),
@@ -38,6 +42,7 @@ ws.onopen = async () => {
     process.exit(0);
   }
   await send('Runtime.enable');
+  await send('Page.enable');
   const r = await send('Runtime.evaluate', {
     expression: arg,
     awaitPromise: true,

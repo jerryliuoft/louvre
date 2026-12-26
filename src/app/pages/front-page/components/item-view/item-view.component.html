@@ -1,7 +1,10 @@
 <div class="flex-container flex-wrap gap-md margin-sm justify-content-center">
-  @for (file of currentImages(); track file.path) {
+  @for (file of visibleImages(); track file.path) {
     <app-media-container [file]="file"></app-media-container>
   } @empty {
     <app-empty-state></app-empty-state>
+  }
+  @if (hasMoreToStream()) {
+    <div class="scroll-sentinel" appLoadMore (loadMore)="loadMore()"></div>
   }
 </div>

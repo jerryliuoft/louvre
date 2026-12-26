@@ -1,0 +1,2 @@
+# Keep text files as LF everywhere, so Prettier and git agree on Windows too.
+* text=auto eol=lf

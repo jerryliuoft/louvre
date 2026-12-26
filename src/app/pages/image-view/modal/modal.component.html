@@ -1,32 +1,41 @@
 @if (currentFile()) {
   <div class="modal-backdrop" (click)="onBackdropClick($event)">
-    <app-image-view [file]="currentFile()!"></app-image-view>
+    <app-image-view
+      [file]="currentFile()!"
+      [startAt]="currentFile()?.path === data.file.path ? resumeAt() : 0"
+      (resumed)="resumeAt.set(0)"
+    ></app-image-view>
   </div>
 }
 
 @if (hasPrev()) {
-  <button mat-icon-button class="nav-button prev-button" (click)="prev()">
+  <button
+    mat-icon-button
+    class="nav-button prev-button"
+    aria-label="Previous item"
+    (click)="prev()"
+  >
     <mat-icon>chevron_left</mat-icon>
   </button>
 }
 
 @if (hasNext()) {
-  <button mat-icon-button class="nav-button next-button" (click)="next()">
+  <button mat-icon-button class="nav-button next-button" aria-label="Next item" (click)="next()">
     <mat-icon>chevron_right</mat-icon>
   </button>
 }
 
 <div class="filmstrip">
-  @for (preview of filmstripWindow; track preview.path) {
+  @for (preview of filmstrip(); track preview.path) {
     <div
       class="filmstrip-item"
-      [ngClass]="{ active: preview.path === currentFile()?.path }"
+      [class.active]="preview.path === currentFile()?.path"
       (click)="currentFile.set(preview)"
     >
       @if (isVideo(preview)) {
-        <video [src]="preview | objectUrl" muted></video>
+        <video [src]="preview | objectUrl" muted preload="metadata"></video>
       } @else {
-        <img [src]="preview | objectUrl" />
+        <img [src]="preview | objectUrl" [alt]="preview.name" />
       }
     </div>
   }
