@@ -60,7 +60,7 @@ jobs:
             librsvg2-dev
 
       - name: Install npm dependencies
-        run: npm ci
+        run: npm install
 
       - name: Run frontend tests
         run: npm test
