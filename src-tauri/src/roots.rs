@@ -7,14 +7,14 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use tauri::{AppHandle, Manager, Runtime};
 
 const ROOTS_FILE: &str = "approved_roots.json";
 
-#[derive(Default)]
-pub struct Roots(pub Mutex<Vec<PathBuf>>);
+#[derive(Default, Clone)]
+pub struct Roots(pub Arc<Mutex<Vec<PathBuf>>>);
 
 /// Test mode (debug builds only): `LOUVRE_TEST_ROOT` names a sample-media folder.
 /// The folder picker returns it without showing a dialog, it is the only approved
@@ -45,7 +45,7 @@ pub fn load<R: Runtime>(app: &AppHandle<R>) -> Roots {
     for r in &roots {
         let _ = app.asset_protocol_scope().allow_directory(r, true);
     }
-    Roots(Mutex::new(roots))
+    Roots(Arc::new(Mutex::new(roots)))
 }
 
 /// Approve a folder the user just picked: persist it and allow the asset protocol to serve it.

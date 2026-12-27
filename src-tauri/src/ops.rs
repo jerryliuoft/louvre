@@ -350,11 +350,11 @@ mod tests {
         let base = PathBuf::from("root");
         let photos = base.join("Photos");
         let trips = photos.join("Trips");
-        let roots = Roots(std::sync::Mutex::new(vec![
+        let roots = Roots(std::sync::Arc::new(std::sync::Mutex::new(vec![
             photos.clone(),
             // Picked earlier as a move destination, now just a subfolder of the open root
             trips.clone(),
-        ]));
+        ])));
         assert!(ensure_inside_root(&roots, &trips).is_ok());
         assert!(ensure_inside_root(&roots, &trips.join("2024")).is_ok());
         // The open root itself, and anything outside every root, stay off limits

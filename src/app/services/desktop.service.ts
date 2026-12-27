@@ -1,24 +1,40 @@
 import { Injectable } from '@angular/core';
 import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core';
-import { FileWithType } from '../models/file.model';
+import { FileWithType, isVideo } from '../models/file.model';
 
 /** Bridge to Louvre's Rust (Tauri) backend. */
 @Injectable({
   providedIn: 'root',
 })
 export class DesktopService {
+  /** Loopback HTTP video base URL on Linux (WebKitGTK can't stream `<video>` over `asset://`). */
+  private videoServerBase: string | null = null;
+  private readonly videoServerReady: Promise<void>;
+
+  constructor() {
+    this.videoServerReady = invoke<string | null>('media_server_base')
+      .then((base) => {
+        this.videoServerBase = base;
+      })
+      .catch(() => {
+        this.videoServerBase = null;
+      });
+  }
+
   /** Native folder picker. Returns the absolute path, or null if cancelled. */
   pickFolder(): Promise<string | null> {
     return invoke<string | null>('pick_folder');
   }
 
   /** Confirms a remembered folder is still approved and exists; returns its canonical path. */
-  checkRoot(path: string): Promise<string> {
+  async checkRoot(path: string): Promise<string> {
+    await this.videoServerReady;
     return invoke<string>('check_root', { path });
   }
 
   /** Recursively lists every file in a folder. */
-  scanDir(root: string): Promise<FileWithType[]> {
+  async scanDir(root: string): Promise<FileWithType[]> {
+    await this.videoServerReady;
     return invoke<FileWithType[]>('scan_dir', { root });
   }
 
@@ -64,6 +80,9 @@ export class DesktopService {
 
   /** URL the webview can load directly from disk (streams, supports video seeking). */
   mediaUrl(absPath: string): string {
+    if (this.videoServerBase && isVideo(absPath)) {
+      return `${this.videoServerBase}/${encodeURIComponent(absPath)}`;
+    }
     return convertFileSrc(absPath);
   }
 }
