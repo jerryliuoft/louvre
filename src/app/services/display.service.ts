@@ -15,7 +15,15 @@ interface SavedSettings {
   folderDepth: number | null;
   muted: boolean;
   autoplayInView: boolean;
+  lowMemoryMode: boolean;
   imageConfigs: ImageConfigs;
+}
+
+/** Auto-enable low-memory mode on constrained Linux devices (e.g. Switch / Pi) by default. */
+function defaultLowMemoryMode(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const cores = navigator.hardwareConcurrency ?? 8;
+  return /Linux/i.test(navigator.userAgent) && cores <= 4;
 }
 
 /** Reads the saved settings. Corrupt or missing data must not stop the app from starting. */
@@ -51,6 +59,7 @@ export class DisplayService {
   );
   muted = signal(flag(this.saved['muted'], true)); // Global mute preference for video playback
   autoplayInView = signal(flag(this.saved['autoplayInView'], true)); // Autoplay videos when they are in view
+  lowMemoryMode = signal(flag(this.saved['lowMemoryMode'], defaultLowMemoryMode()));
   viewerOpen = signal(false); // Full-screen viewer is showing; grid videos stay paused
 
   // configurations for the images
@@ -72,6 +81,7 @@ export class DisplayService {
         folderDepth: this.folderDepth(),
         muted: this.muted(),
         autoplayInView: this.autoplayInView(),
+        lowMemoryMode: this.lowMemoryMode(),
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
     });

@@ -10,7 +10,7 @@ import { SCROLL_BATCH_SIZE, slicePage } from '../../../../utils/pagination';
   selector: 'app-item-view',
   standalone: true,
   imports: [MediaContainerComponent, EmptyStateComponent, LoadMoreDirective],
-  changeDetection: ChangeDetectionStrategy.Eager,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './item-view.component.html',
   styles: [
     `

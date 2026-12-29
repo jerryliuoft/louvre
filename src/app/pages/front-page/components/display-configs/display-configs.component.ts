@@ -10,7 +10,7 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
   standalone: true,
   imports: [MatExpansionModule, MatRadioModule, MatSliderModule, MatSlideToggleModule],
   templateUrl: './display-configs.component.html',
-  changeDetection: ChangeDetectionStrategy.Eager,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styles: [
     `
       .toggle-row {
@@ -45,6 +45,12 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
       }
       mat-slider {
         width: 100%;
+      }
+      .setting-hint {
+        margin: 4px 0 0;
+        font-size: 12px;
+        opacity: 0.7;
+        line-height: 1.35;
       }
     `,
   ],

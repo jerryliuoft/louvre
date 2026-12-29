@@ -53,7 +53,7 @@ interface FolderRowView {
     LoadMoreDirective,
   ],
   templateUrl: './directory-view.component.html',
-  changeDetection: ChangeDetectionStrategy.Eager,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './directory-view.component.scss',
 })
 export class DirectoryViewComponent {

@@ -65,4 +65,20 @@
       ></mat-slide-toggle>
     </div>
   </mat-expansion-panel>
+  <mat-expansion-panel expanded>
+    <mat-expansion-panel-header>
+      <mat-panel-title>Performance</mat-panel-title>
+    </mat-expansion-panel-header>
+    <div class="toggle-row">
+      <span>Low-memory mode</span>
+      <mat-slide-toggle
+        [checked]="displayService.lowMemoryMode()"
+        (change)="displayService.lowMemoryMode.set($event.checked)"
+        aria-label="Low-memory mode"
+      ></mat-slide-toggle>
+    </div>
+    <p class="setting-hint">
+      Uses thumbnails, unloads off-screen media, and plays 1 video at a time.
+    </p>
+  </mat-expansion-panel>
 </mat-accordion>

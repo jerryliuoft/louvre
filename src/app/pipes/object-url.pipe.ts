@@ -10,7 +10,10 @@ import { FileWithType } from '../models/file.model';
 export class ObjectUrlPipe implements PipeTransform {
   private desktop = inject(DesktopService);
 
-  transform(file: FileWithType | undefined | null): string | null {
-    return file ? this.desktop.mediaUrl(file.absPath) : null;
+  transform(file: FileWithType | undefined | null, variant: 'full' | 'thumb' = 'full'): string | null {
+    if (!file) return null;
+    return variant === 'thumb'
+      ? this.desktop.thumbUrl(file.absPath)
+      : this.desktop.mediaUrl(file.absPath);
   }
 }

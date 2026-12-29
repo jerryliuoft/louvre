@@ -13,6 +13,10 @@ import { DisplayService } from '../services/display.service';
 
 /** Preload distance around the viewport where a grid video keeps its media pipeline loaded. */
 const VIDEO_LOAD_MARGIN_PX = 600;
+const LOW_MEM_VIDEO_LOAD_MARGIN_PX = 120;
+
+/** In low-memory mode, only one grid video decodes/plays at a time. */
+let activeSingleVideo: HTMLVideoElement | null = null;
 
 @Directive({
   selector: 'video[appAutoplayInView]',
@@ -29,19 +33,26 @@ export class AutoplayInViewDirective implements OnInit, OnDestroy {
 
   private nearObserver?: IntersectionObserver;
   private playObserver?: IntersectionObserver;
+  private initialized = false;
+  private currentNearMargin = -1;
   private isNearView = false;
   private isInView = false;
   private attachedSrc = '';
   private onLoadedDataListener?: () => void;
+  private onMouseEnterListener?: () => void;
 
   constructor() {
     effect(() => {
-      // Re-evaluate source and playback when URL, autoplay, or full-screen viewer state changes
+      // Re-evaluate source, observer margin, and playback when settings or URL change
       this.src();
       this.displayService.autoplayInView();
       this.displayService.viewerOpen();
+      const lowMem = this.displayService.lowMemoryMode();
+      if (this.initialized) {
+        this.ensureNearObserver(lowMem);
+      }
       this.syncSource();
-      this.updatePlayback();
+      this.updatePlayback(false);
     });
 
     this.destroyRef.onDestroy(() => {
@@ -53,38 +64,31 @@ export class AutoplayInViewDirective implements OnInit, OnDestroy {
     const video = this.el.nativeElement;
     if (!video) return;
 
+    this.initialized = true;
     const root = video.closest('mat-sidenav-content');
 
     this.onLoadedDataListener = () => {
       if (this.isInView) {
-        this.updatePlayback();
+        this.updatePlayback(false);
+      }
+    };
+    this.onMouseEnterListener = () => {
+      if (this.displayService.lowMemoryMode() && this.isInView) {
+        this.updatePlayback(true);
       }
     };
     video.addEventListener('loadeddata', this.onLoadedDataListener);
+    video.addEventListener('mouseenter', this.onMouseEnterListener);
 
     this.ngZone.runOutsideAngular(() => {
-      this.nearObserver = new IntersectionObserver(
-        (entries) => {
-          for (const entry of entries) {
-            if (entry.target === video) {
-              this.isNearView = entry.isIntersecting;
-              this.syncSource();
-              if (!this.isNearView) this.updatePlayback();
-            }
-          }
-        },
-        {
-          root,
-          rootMargin: `${VIDEO_LOAD_MARGIN_PX}px 0px`,
-        },
-      );
+      this.ensureNearObserver(this.displayService.lowMemoryMode());
 
       this.playObserver = new IntersectionObserver(
         (entries) => {
           for (const entry of entries) {
             if (entry.target === video) {
               this.isInView = entry.isIntersecting;
-              this.updatePlayback();
+              this.updatePlayback(false);
             }
           }
         },
@@ -94,8 +98,37 @@ export class AutoplayInViewDirective implements OnInit, OnDestroy {
         },
       );
 
-      this.nearObserver.observe(video);
       this.playObserver.observe(video);
+    });
+  }
+
+  private ensureNearObserver(lowMem: boolean) {
+    const margin = lowMem ? LOW_MEM_VIDEO_LOAD_MARGIN_PX : VIDEO_LOAD_MARGIN_PX;
+    if (this.currentNearMargin === margin && this.nearObserver) return;
+    this.currentNearMargin = margin;
+
+    const video = this.el.nativeElement;
+    if (!video) return;
+    const root = video.closest('mat-sidenav-content');
+
+    this.nearObserver?.disconnect();
+    this.ngZone.runOutsideAngular(() => {
+      this.nearObserver = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (entry.target === video) {
+              this.isNearView = entry.isIntersecting;
+              this.syncSource();
+              if (!this.isNearView) this.updatePlayback(false);
+            }
+          }
+        },
+        {
+          root,
+          rootMargin: `${margin}px 0px`,
+        },
+      );
+      this.nearObserver.observe(video);
     });
   }
 
@@ -110,33 +143,52 @@ export class AutoplayInViewDirective implements OnInit, OnDestroy {
         video.src = url;
       }
     } else if (this.attachedSrc) {
-      if (!video.paused) video.pause();
+      this.pauseVideo(video);
       this.attachedSrc = '';
       video.removeAttribute('src');
       video.load();
     }
   }
 
-  private updatePlayback() {
+  private updatePlayback(preferThis: boolean) {
     const video = this.el.nativeElement;
     if (!video) return;
 
-    if (
+    const lowMem = this.displayService.lowMemoryMode();
+    const shouldPlay =
       this.isNearView &&
       this.isInView &&
       this.displayService.autoplayInView() &&
-      !this.displayService.viewerOpen()
-    ) {
-      if (video.paused && this.attachedSrc) {
+      !this.displayService.viewerOpen();
+
+    if (shouldPlay && this.attachedSrc) {
+      if (lowMem) {
+        // Only one video plays at a time in low-memory mode.
+        if (activeSingleVideo && activeSingleVideo !== video && !activeSingleVideo.paused) {
+          if (!preferThis) return;
+          activeSingleVideo.pause();
+        }
+        activeSingleVideo = video;
+      }
+      if (video.paused) {
         const playPromise = video.play();
         if (playPromise !== undefined) {
           playPromise.catch(() => {
-            // Autoplay may be rejected by browser policy or paused before resolving
+            if (activeSingleVideo === video) activeSingleVideo = null;
           });
         }
       }
-    } else if (!video.paused) {
+    } else {
+      this.pauseVideo(video);
+    }
+  }
+
+  private pauseVideo(video: HTMLVideoElement) {
+    if (!video.paused) {
       video.pause();
+    }
+    if (activeSingleVideo === video) {
+      activeSingleVideo = null;
     }
   }
 
@@ -151,9 +203,10 @@ export class AutoplayInViewDirective implements OnInit, OnDestroy {
       if (this.onLoadedDataListener) {
         video.removeEventListener('loadeddata', this.onLoadedDataListener);
       }
-      if (!video.paused) {
-        video.pause();
+      if (this.onMouseEnterListener) {
+        video.removeEventListener('mouseenter', this.onMouseEnterListener);
       }
+      this.pauseVideo(video);
       if (this.attachedSrc || video.hasAttribute('src')) {
         this.attachedSrc = '';
         video.removeAttribute('src');

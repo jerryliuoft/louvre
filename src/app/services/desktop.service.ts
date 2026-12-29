@@ -2,22 +2,27 @@ import { Injectable } from '@angular/core';
 import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { FileWithType, isVideo } from '../models/file.model';
 
+interface MediaServerInfo {
+  baseUrl: string;
+  streamVideos: boolean;
+}
+
 /** Bridge to Louvre's Rust (Tauri) backend. */
 @Injectable({
   providedIn: 'root',
 })
 export class DesktopService {
-  /** Loopback HTTP video base URL on Linux (WebKitGTK can't stream `<video>` over `asset://`). */
-  private videoServerBase: string | null = null;
-  private readonly videoServerReady: Promise<void>;
+  /** Loopback HTTP server for thumbnails (all platforms) and `<video>` streaming (Linux). */
+  private mediaServer: MediaServerInfo | null = null;
+  private readonly mediaServerReady: Promise<void>;
 
   constructor() {
-    this.videoServerReady = invoke<string | null>('media_server_base')
-      .then((base) => {
-        this.videoServerBase = base;
+    this.mediaServerReady = invoke<MediaServerInfo | null>('media_server_info')
+      .then((info) => {
+        this.mediaServer = info;
       })
       .catch(() => {
-        this.videoServerBase = null;
+        this.mediaServer = null;
       });
   }
 
@@ -28,13 +33,13 @@ export class DesktopService {
 
   /** Confirms a remembered folder is still approved and exists; returns its canonical path. */
   async checkRoot(path: string): Promise<string> {
-    await this.videoServerReady;
+    await this.mediaServerReady;
     return invoke<string>('check_root', { path });
   }
 
   /** Recursively lists every file in a folder. */
   async scanDir(root: string): Promise<FileWithType[]> {
-    await this.videoServerReady;
+    await this.mediaServerReady;
     return invoke<FileWithType[]>('scan_dir', { root });
   }
 
@@ -80,9 +85,17 @@ export class DesktopService {
 
   /** URL the webview can load directly from disk (streams, supports video seeking). */
   mediaUrl(absPath: string): string {
-    if (this.videoServerBase && isVideo(absPath)) {
-      return `${this.videoServerBase}/${encodeURIComponent(absPath)}`;
+    if (this.mediaServer?.streamVideos && isVideo(absPath)) {
+      return `${this.mediaServer.baseUrl}/file/${encodeURIComponent(absPath)}`;
     }
     return convertFileSrc(absPath);
+  }
+
+  /** Downscaled thumbnail URL for grid tiles (falls back to full media URL for videos). */
+  thumbUrl(absPath: string): string {
+    if (this.mediaServer && !isVideo(absPath)) {
+      return `${this.mediaServer.baseUrl}/thumb/${encodeURIComponent(absPath)}`;
+    }
+    return this.mediaUrl(absPath);
   }
 }

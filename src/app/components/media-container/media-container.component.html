@@ -1,35 +1,38 @@
 <div
   class="media-container"
   [style.height.px]="height()"
+  [style.min-width.px]="!isMounted() || !isLoaded() ? placeholderWidth() : null"
   [style.contain-intrinsic-size]="'auto ' + placeholderWidth() + 'px ' + height() + 'px'"
 >
-  @if (isImg()) {
-    <img
-      (click)="imageViewService.openDialog(file())"
-      class="radius-sm pointer"
-      [class.img-loading]="!isLoaded()"
-      [style.min-width.px]="isLoaded() ? null : placeholderWidth()"
-      [src]="file() | objectUrl"
-      [alt]="file().name"
-      [height]="height()"
-      loading="lazy"
-      decoding="async"
-      (load)="markLoaded()"
-      (error)="markLoaded()"
-    />
-  } @else {
-    <video
-      [appAutoplayInView]="(file() | objectUrl) ?? ''"
-      (click)="imageViewService.openDialog(file(), $any($event.currentTarget).currentTime)"
-      class="radius-sm pointer"
-      [width]="height()"
-      [height]="height()"
-      [muted]="isMuted()"
-      preload="metadata"
-      loop
-      playsinline
-      controls
-      controlsList="nofullscreen"
-    ></video>
+  @if (isMounted()) {
+    @if (isImg()) {
+      <img
+        (click)="imageViewService.openDialog(file())"
+        class="radius-sm pointer"
+        [class.img-loading]="!isLoaded()"
+        [style.min-width.px]="isLoaded() ? null : placeholderWidth()"
+        [src]="file() | objectUrl : imgVariant()"
+        [alt]="file().name"
+        [height]="height()"
+        loading="lazy"
+        decoding="async"
+        (load)="markLoaded($event)"
+        (error)="markLoaded()"
+      />
+    } @else {
+      <video
+        [appAutoplayInView]="(file() | objectUrl) ?? ''"
+        (click)="imageViewService.openDialog(file(), $any($event.currentTarget).currentTime)"
+        class="radius-sm pointer"
+        [width]="height()"
+        [height]="height()"
+        [muted]="isMuted()"
+        preload="metadata"
+        loop
+        playsinline
+        controls
+        controlsList="nofullscreen"
+      ></video>
+    }
   }
 </div>

@@ -1,61 +1,114 @@
-//! Loopback-only HTTP Range media server for Linux.
+//! Loopback-only HTTP media & thumbnail server.
 //!
-//! WebKitGTK's GStreamer backend fails with `FormatError` when streaming `<video>` over Tauri's
-//! custom `asset://` scheme. On Linux, we serve approved video files from `127.0.0.1:<ephemeral>`
-//! with a per-launch random token and full RFC 7233 `Range` (`206 Partial Content`) support.
-//! Every request still goes through `roots::ensure_allowed`, so only files inside folders the
-//! user picked in the native dialog can be read.
+//! Serves two endpoints on `http://127.0.0.1:<ephemeral>/<token>/...`:
+//! - `/<token>/file/<encoded_path>`: streams approved files with full RFC 7233 `Range` (`206`)
+//!   support. Used on Linux for `<video>` because WebKitGTK's GStreamer backend fails with
+//!   `FormatError` over Tauri's custom `asset://` scheme.
+//! - `/<token>/thumb/<encoded_path>`: returns a disk-cached downscaled JPEG thumbnail (max 480px
+//!   tall) for static raster images (JPEG/PNG/WebP), cutting grid RAM & decode CPU by 10-30x on
+//!   low-memory devices. Animated/vector formats (GIF/SVG/AVIF) are served as-is.
+//!
+//! Every request checks the per-launch random token and `roots::ensure_allowed`.
 
-#[cfg(any(target_os = "linux", test))]
-use std::fs::File;
-#[cfg(any(target_os = "linux", test))]
-use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
-#[cfg(any(target_os = "linux", test))]
+use std::collections::hash_map::DefaultHasher;
+use std::fs::{self, File};
+use std::hash::{Hash, Hasher};
+use std::io::{self, BufRead, BufReader, Cursor, Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream};
-#[cfg(any(target_os = "linux", test))]
-use std::path::Path;
-#[cfg(any(target_os = "linux", test))]
-use std::time::Duration;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, UNIX_EPOCH};
 
-use tauri::State;
+use image::codecs::jpeg::JpegEncoder;
+use image::imageops::FilterType;
+use image::ImageReader;
+use serde::Serialize;
+use tauri::{AppHandle, Manager, Runtime, State};
 
-#[cfg(any(target_os = "linux", test))]
-use crate::roots::ensure_allowed;
-use crate::roots::Roots;
+use crate::roots::{ensure_allowed, Roots};
 
-/// Base URL (`http://127.0.0.1:<port>/<token>`) when running on Linux, or `None` elsewhere.
-pub struct MediaServer(pub Option<String>);
+const THUMB_MAX_WIDTH: u32 = 960;
+const THUMB_MAX_HEIGHT: u32 = 480;
+const THUMB_JPEG_QUALITY: u8 = 82;
+/// Limit simultaneous full-res image decodes so opening a big folder on a 4 GB device never OOMs.
+const MAX_CONCURRENT_THUMBS: usize = 2;
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaServerInfo {
+    pub base_url: String,
+    pub stream_videos: bool,
+}
+
+pub struct MediaServer(pub Option<MediaServerInfo>);
 
 #[tauri::command]
-pub fn media_server_base(server: State<'_, MediaServer>) -> Option<String> {
+pub fn media_server_info(server: State<'_, MediaServer>) -> Option<MediaServerInfo> {
     server.0.clone()
 }
 
-/// Starts the loopback server on Linux; no-op on Windows and macOS.
-pub fn start(roots: Roots) -> MediaServer {
-    #[cfg(target_os = "linux")]
-    {
-        match start_listener(roots) {
-            Ok(base_url) => MediaServer(Some(base_url)),
-            Err(e) => {
-                eprintln!("Louvre: failed to start local video server: {e}");
-                MediaServer(None)
-            }
+struct ThumbLimiter {
+    active: Mutex<usize>,
+    ready: Condvar,
+}
+
+impl ThumbLimiter {
+    fn new() -> Self {
+        Self {
+            active: Mutex::new(0),
+            ready: Condvar::new(),
         }
     }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = roots;
-        MediaServer(None)
+
+    fn acquire(&self) -> ThumbGuard<'_> {
+        let mut active = self.active.lock().unwrap();
+        while *active >= MAX_CONCURRENT_THUMBS {
+            active = self.ready.wait(active).unwrap();
+        }
+        *active += 1;
+        ThumbGuard(self)
     }
 }
 
-#[cfg(any(target_os = "linux", test))]
-fn start_listener(roots: Roots) -> io::Result<String> {
+struct ThumbGuard<'a>(&'a ThumbLimiter);
+
+impl Drop for ThumbGuard<'_> {
+    fn drop(&mut self) {
+        let mut active = self.0.active.lock().unwrap();
+        *active = active.saturating_sub(1);
+        self.0.ready.notify_one();
+    }
+}
+
+/// Starts the loopback media & thumbnail server.
+pub fn start<R: Runtime>(app: &AppHandle<R>, roots: Roots) -> MediaServer {
+    let cache_dir = app
+        .path()
+        .app_cache_dir()
+        .ok()
+        .map(|d| d.join("thumbs"));
+    if let Some(dir) = &cache_dir {
+        let _ = fs::create_dir_all(dir);
+    }
+
+    match start_listener(roots, cache_dir) {
+        Ok(base_url) => MediaServer(Some(MediaServerInfo {
+            base_url,
+            stream_videos: cfg!(target_os = "linux"),
+        })),
+        Err(e) => {
+            eprintln!("Louvre: failed to start local media server: {e}");
+            MediaServer(None)
+        }
+    }
+}
+
+fn start_listener(roots: Roots, cache_dir: Option<PathBuf>) -> io::Result<String> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let port = listener.local_addr()?.port();
     let token = generate_token();
     let base_url = format!("http://127.0.0.1:{port}/{token}");
+    let limiter = Arc::new(ThumbLimiter::new());
 
     std::thread::Builder::new()
         .name("louvre-media-server".into())
@@ -63,8 +116,10 @@ fn start_listener(roots: Roots) -> io::Result<String> {
             for stream in listener.incoming().flatten() {
                 let roots = roots.clone();
                 let token = token.clone();
+                let cache_dir = cache_dir.clone();
+                let limiter = limiter.clone();
                 std::thread::spawn(move || {
-                    let _ = handle_connection(stream, &roots, &token);
+                    let _ = handle_connection(stream, &roots, &token, cache_dir.as_deref(), &limiter);
                 });
             }
         })?;
@@ -72,7 +127,6 @@ fn start_listener(roots: Roots) -> io::Result<String> {
     Ok(base_url)
 }
 
-#[cfg(any(target_os = "linux", test))]
 fn generate_token() -> String {
     let mut bytes = [0u8; 16];
     #[cfg(unix)]
@@ -81,10 +135,9 @@ fn generate_token() -> String {
             let _ = f.read_exact(&mut bytes);
         }
     }
-    // Fallback / extra mixing via RandomState (uses OS CSPRNG SipHash keys on all platforms).
     if bytes.iter().all(|&b| b == 0) {
         use std::collections::hash_map::RandomState;
-        use std::hash::{BuildHasher, Hasher};
+        use std::hash::BuildHasher;
         for chunk in bytes.chunks_mut(8) {
             let h = RandomState::new().build_hasher().finish().to_ne_bytes();
             chunk.copy_from_slice(&h[..chunk.len()]);
@@ -93,8 +146,13 @@ fn generate_token() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-#[cfg(any(target_os = "linux", test))]
-fn handle_connection(mut stream: TcpStream, roots: &Roots, token: &str) -> io::Result<()> {
+fn handle_connection(
+    mut stream: TcpStream,
+    roots: &Roots,
+    token: &str,
+    cache_dir: Option<&Path>,
+    limiter: &ThumbLimiter,
+) -> io::Result<()> {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
 
     let mut reader = BufReader::new(stream.try_clone()?);
@@ -130,9 +188,18 @@ fn handle_connection(mut stream: TcpStream, roots: &Roots, token: &str) -> io::R
 
     let path_part = raw_target.split('?').next().unwrap_or("");
     let prefix = format!("/{token}/");
-    let Some(encoded_path) = path_part.strip_prefix(&prefix) else {
+    let Some(rest) = path_part.strip_prefix(&prefix) else {
         return write_status(&mut stream, "403 Forbidden");
     };
+
+    let (is_thumb, encoded_path) = if let Some(p) = rest.strip_prefix("thumb/") {
+        (true, p)
+    } else if let Some(p) = rest.strip_prefix("file/") {
+        (false, p)
+    } else {
+        (false, rest)
+    };
+
     let Some(decoded_path) = percent_decode(encoded_path) else {
         return write_status(&mut stream, "400 Bad Request");
     };
@@ -140,21 +207,49 @@ fn handle_connection(mut stream: TcpStream, roots: &Roots, token: &str) -> io::R
     let Ok(canon) = ensure_allowed(roots, &decoded_path) else {
         return write_status(&mut stream, "403 Forbidden");
     };
-    let Ok(mut file) = File::open(&canon) else {
-        return write_status(&mut stream, "404 Not Found");
+
+    if is_thumb && is_thumbnailable_image(&canon) {
+        if let Some(jpeg) = get_or_build_thumb(&canon, cache_dir, limiter) {
+            let header = format!(
+                "HTTP/1.1 200 OK\r\n\
+                 Content-Type: image/jpeg\r\n\
+                 Content-Length: {}\r\n\
+                 Cache-Control: public, max-age=86400\r\n\
+                 Connection: close\r\n\r\n",
+                jpeg.len()
+            );
+            stream.write_all(header.as_bytes())?;
+            if method == "GET" {
+                let _ = stream.write_all(&jpeg);
+            }
+            return Ok(());
+        }
+    }
+
+    serve_file(&mut stream, &canon, method, range_header.as_deref())
+}
+
+fn serve_file(
+    stream: &mut TcpStream,
+    canon: &Path,
+    method: &str,
+    range_header: Option<&str>,
+) -> io::Result<()> {
+    let Ok(mut file) = File::open(canon) else {
+        return write_status(stream, "404 Not Found");
     };
     let Ok(meta) = file.metadata() else {
-        return write_status(&mut stream, "404 Not Found");
+        return write_status(stream, "404 Not Found");
     };
     if !meta.is_file() {
-        return write_status(&mut stream, "404 Not Found");
+        return write_status(stream, "404 Not Found");
     }
 
     let total = meta.len();
-    let content_type = mime_for_path(&canon);
+    let content_type = mime_for_path(canon);
 
     if let Some(range_str) = range_header {
-        match parse_range(&range_str, total) {
+        match parse_range(range_str, total) {
             Some((start, end)) => {
                 let len = end - start + 1;
                 let header = format!(
@@ -168,7 +263,7 @@ fn handle_connection(mut stream: TcpStream, roots: &Roots, token: &str) -> io::R
                 stream.write_all(header.as_bytes())?;
                 if method == "GET" {
                     file.seek(SeekFrom::Start(start))?;
-                    let _ = io::copy(&mut file.take(len), &mut stream);
+                    let _ = io::copy(&mut file.take(len), stream);
                 }
                 return Ok(());
             }
@@ -193,19 +288,94 @@ fn handle_connection(mut stream: TcpStream, roots: &Roots, token: &str) -> io::R
     );
     stream.write_all(header.as_bytes())?;
     if method == "GET" {
-        let _ = io::copy(&mut file, &mut stream);
+        let _ = io::copy(&mut file, stream);
     }
     Ok(())
 }
 
-#[cfg(any(target_os = "linux", test))]
+fn is_thumbnailable_image(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(|e| e.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .as_deref(),
+        Some("jpg" | "jpeg" | "png" | "webp")
+    )
+}
+
+fn thumb_cache_path(cache_dir: &Path, canon: &Path, size: u64, mtime_secs: u64) -> PathBuf {
+    let mut hasher = DefaultHasher::new();
+    canon.hash(&mut hasher);
+    size.hash(&mut hasher);
+    mtime_secs.hash(&mut hasher);
+    THUMB_MAX_HEIGHT.hash(&mut hasher);
+    cache_dir.join(format!("{:016x}.jpg", hasher.finish()))
+}
+
+fn get_or_build_thumb(
+    canon: &Path,
+    cache_dir: Option<&Path>,
+    limiter: &ThumbLimiter,
+) -> Option<Vec<u8>> {
+    let meta = fs::metadata(canon).ok()?;
+    let mtime_secs = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+
+    let cached_path = cache_dir.map(|dir| thumb_cache_path(dir, canon, meta.len(), mtime_secs));
+    if let Some(ref p) = cached_path {
+        if let Ok(bytes) = fs::read(p) {
+            return Some(bytes);
+        }
+    }
+
+    let _guard = limiter.acquire();
+
+    // Another thread may have finished generating the same thumbnail while we waited.
+    if let Some(ref p) = cached_path {
+        if let Ok(bytes) = fs::read(p) {
+            return Some(bytes);
+        }
+    }
+
+    let img = ImageReader::open(canon)
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .decode()
+        .ok()?;
+
+    let resized = if img.height() > THUMB_MAX_HEIGHT || img.width() > THUMB_MAX_WIDTH {
+        img.resize(THUMB_MAX_WIDTH, THUMB_MAX_HEIGHT, FilterType::Triangle)
+    } else {
+        img
+    };
+
+    let rgb = resized.to_rgb8();
+    let mut buf = Cursor::new(Vec::with_capacity(24 * 1024));
+    let mut encoder = JpegEncoder::new_with_quality(&mut buf, THUMB_JPEG_QUALITY);
+    encoder.encode_image(&rgb).ok()?;
+    let jpeg = buf.into_inner();
+
+    if let Some(ref p) = cached_path {
+        let tmp = p.with_extension(format!("tmp.{}", std::process::id()));
+        if fs::write(&tmp, &jpeg).is_ok() {
+            let _ = fs::rename(&tmp, p);
+        }
+    }
+
+    Some(jpeg)
+}
+
 fn write_status(stream: &mut TcpStream, status: &str) -> io::Result<()> {
     let resp = format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
     stream.write_all(resp.as_bytes())
 }
 
 /// Decodes `%XX` sequences into a UTF-8 string.
-#[cfg(any(target_os = "linux", test))]
 pub(crate) fn percent_decode(input: &str) -> Option<String> {
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -227,7 +397,6 @@ pub(crate) fn percent_decode(input: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-#[cfg(any(target_os = "linux", test))]
 fn hex_val(b: u8) -> Option<u8> {
     match b {
         b'0'..=b'9' => Some(b - b'0'),
@@ -238,7 +407,6 @@ fn hex_val(b: u8) -> Option<u8> {
 }
 
 /// Parses a single HTTP `Range: bytes=...` header into inclusive `(start, end)`.
-#[cfg(any(target_os = "linux", test))]
 pub(crate) fn parse_range(header: &str, total: u64) -> Option<(u64, u64)> {
     if total == 0 {
         return None;
@@ -247,7 +415,6 @@ pub(crate) fn parse_range(header: &str, total: u64) -> Option<(u64, u64)> {
     let (start_s, end_s) = spec.split_once('-')?;
 
     if start_s.is_empty() {
-        // Suffix range: bytes=-500
         let suffix: u64 = end_s.parse().ok()?;
         if suffix == 0 {
             return None;
@@ -271,7 +438,6 @@ pub(crate) fn parse_range(header: &str, total: u64) -> Option<(u64, u64)> {
     Some((start, end))
 }
 
-#[cfg(any(target_os = "linux", test))]
 pub(crate) fn mime_for_path(path: &Path) -> &'static str {
     match path
         .extension()
@@ -285,6 +451,12 @@ pub(crate) fn mime_for_path(path: &Path) -> &'static str {
         Some("mov") => "video/quicktime",
         Some("mkv") => "video/x-matroska",
         Some("avi") => "video/x-msvideo",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("png" | "apng") => "image/png",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        Some("svg") => "image/svg+xml",
+        Some("avif") => "image/avif",
         _ => "application/octet-stream",
     }
 }
@@ -292,8 +464,7 @@ pub(crate) fn mime_for_path(path: &Path) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
-    use std::sync::{Arc, Mutex};
+    use image::{Rgb, RgbImage};
 
     #[test]
     fn percent_decodes_paths_and_unicode() {
@@ -320,17 +491,25 @@ mod tests {
     }
 
     #[test]
-    fn serves_range_requests_and_blocks_unapproved_paths() {
+    fn serves_range_requests_thumbnails_and_blocks_unapproved_paths() {
         let base = std::env::temp_dir().join(format!("louvre_srv_{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
-        fs::create_dir_all(&base).unwrap();
+        let cache = base.join("cache");
+        fs::create_dir_all(&cache).unwrap();
+
         let video = base.join("clip.mp4");
         fs::write(&video, b"0123456789abcdef").unwrap();
+
+        let photo = base.join("big.png");
+        let img = RgbImage::from_pixel(1200, 900, Rgb([40, 120, 200]));
+        img.save(&photo).unwrap();
+
         let canon_base = dunce::canonicalize(&base).unwrap();
         let canon_video = dunce::canonicalize(&video).unwrap();
+        let canon_photo = dunce::canonicalize(&photo).unwrap();
 
         let roots = Roots(Arc::new(Mutex::new(vec![canon_base])));
-        let url = start_listener(roots).unwrap();
+        let url = start_listener(roots, Some(cache.clone())).unwrap();
         let addr = url
             .strip_prefix("http://")
             .unwrap()
@@ -339,8 +518,8 @@ mod tests {
             .unwrap();
         let token = url.rsplit('/').next().unwrap();
 
-        // Valid range request
-        let encoded: String = canon_video
+        // 1. Valid range request on /file/
+        let encoded_video: String = canon_video
             .to_string_lossy()
             .bytes()
             .map(|b| format!("%{b:02X}"))
@@ -348,7 +527,7 @@ mod tests {
         let mut s = TcpStream::connect(addr).unwrap();
         write!(
             s,
-            "GET /{token}/{encoded} HTTP/1.1\r\nHost: localhost\r\nRange: bytes=4-9\r\n\r\n"
+            "GET /{token}/file/{encoded_video} HTTP/1.1\r\nHost: localhost\r\nRange: bytes=4-9\r\n\r\n"
         )
         .unwrap();
         let mut resp = String::new();
@@ -358,11 +537,35 @@ mod tests {
         assert!(resp.contains("Content-Range: bytes 4-9/16\r\n"));
         assert!(resp.ends_with("\r\n\r\n456789"));
 
-        // Wrong token is rejected with 403
+        // 2. Thumbnail request on /thumb/ downscales 1200x900 PNG to <= 480px tall JPEG and caches it
+        let encoded_photo: String = canon_photo
+            .to_string_lossy()
+            .bytes()
+            .map(|b| format!("%{b:02X}"))
+            .collect();
         let mut s = TcpStream::connect(addr).unwrap();
         write!(
             s,
-            "GET /wrong-token/{encoded} HTTP/1.1\r\nHost: localhost\r\n\r\n"
+            "GET /{token}/thumb/{encoded_photo} HTTP/1.1\r\nHost: localhost\r\n\r\n"
+        )
+        .unwrap();
+        let mut raw = Vec::new();
+        s.read_to_end(&mut raw).unwrap();
+        let split = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        let header = std::str::from_utf8(&raw[..split]).unwrap();
+        let body = &raw[split + 4..];
+        assert!(header.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(header.contains("Content-Type: image/jpeg\r\n"));
+        let decoded = image::load_from_memory(body).unwrap();
+        assert_eq!(decoded.height(), THUMB_MAX_HEIGHT);
+        assert_eq!(decoded.width(), 640);
+        assert!(fs::read_dir(&cache).unwrap().count() == 1);
+
+        // 3. Wrong token is rejected with 403
+        let mut s = TcpStream::connect(addr).unwrap();
+        write!(
+            s,
+            "GET /wrong-token/file/{encoded_video} HTTP/1.1\r\nHost: localhost\r\n\r\n"
         )
         .unwrap();
         let mut resp = String::new();

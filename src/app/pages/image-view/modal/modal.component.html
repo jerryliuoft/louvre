@@ -35,7 +35,7 @@
       @if (isVideo(preview)) {
         <video [src]="preview | objectUrl" muted preload="metadata"></video>
       } @else {
-        <img [src]="preview | objectUrl" [alt]="preview.name" />
+        <img [src]="preview | objectUrl : 'thumb'" [alt]="preview.name" />
       }
     </div>
   }

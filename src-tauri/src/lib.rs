@@ -13,13 +13,13 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let roots = roots::load(app.handle());
-            let server = media_server::start(roots.clone());
+            let server = media_server::start(app.handle(), roots.clone());
             app.manage(roots);
             app.manage(server);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            media_server::media_server_base,
+            media_server::media_server_info,
             open::pick_folder,
             open::check_root,
             open::open_parent,
